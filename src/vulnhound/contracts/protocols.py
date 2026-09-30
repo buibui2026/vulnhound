@@ -162,19 +162,3 @@ class GateKeeper(Protocol):
     async def record_approval(
         self, decision: ApprovalDecision, req: ApprovalRequest
     ) -> AuthorizationRecord: ...
-
-
-def _mark_runtime_protocols(*protocols: type) -> None:
-    """为六接缝 Protocol 补设 ``__runtime_checkable__`` 可观测标记。
-
-    CPython 3.12 与 typing_extensions 4.16 的 ``@runtime_checkable`` 只设
-    ``_is_runtime_protocol``；契约测试（M0 验收）以 ``__runtime_checkable__``
-    探测接缝是否可运行时结构化检查。标记在类创建之后设置，不进入
-    ``__protocol_attrs__``，因此不改变结构化 ``isinstance`` 语义——
-    若类体内直接赋值会污染协议成员，导致实现方必须自带该属性（已实测排除）。
-    """
-    for p in protocols:
-        p.__runtime_checkable__ = True
-
-
-_mark_runtime_protocols(Detector, Verifier, Tool, LLMClient, Store, GateKeeper)
