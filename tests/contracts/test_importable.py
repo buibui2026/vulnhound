@@ -1,8 +1,9 @@
-"""契约数据类型冒烟测试：逐字段对齐 docs/contracts/01-data-contracts.md。"""
+"""契约数据类型冒烟测试：逐字段对齐 docs/contracts/01 与 04-service-api §1。"""
 
 import pytest
 from pydantic import ValidationError
 
+from vulnhound.contracts.authz import AuthorizationRecord, DenyReason, GuardDecision, Scope
 from vulnhound.contracts.engine import (
     BaselineResponse,
     CandidateFinding,
@@ -13,7 +14,12 @@ from vulnhound.contracts.engine import (
     SiteMap,
     Verdict,
 )
+from vulnhound.contracts.llm import LLMResponse, Usage
 from vulnhound.contracts.results import Evidence, Finding
+from vulnhound.contracts.rows import ScanRow
+from vulnhound.contracts.service_io import StartScanRequest
+from vulnhound.contracts.state import ScanPhase, ScanState
+from vulnhound.contracts.tools import ToolResult
 from vulnhound.contracts.vulndb import CheckDef
 
 
@@ -75,9 +81,59 @@ def test_evidence_full_chain_fields():
     assert e.poc_steps == ["访问 /.git/HEAD"]
 
 
+def test_authz_record_shape():
+    r = AuthorizationRecord(target_pattern="http://localhost:8080/*",
+                            allowed_check_ids=["sensitive-files"],
+                            expires_at="2026-11-01T00:00:00", approved_by="api:yangkun")
+    assert r.scope.max_rate == 5 and r.scope.exclude_paths == []
+    assert GuardDecision(allowed=False, deny_reason=DenyReason.CI_MODE).retry_after_ms is None
+
+
+def test_deny_reason_members():
+    expected = {"unauthorized", "expired", "check_not_allowed", "ci_mode", "rate_limited"}
+    assert {m.value for m in DenyReason} >= expected
+
+
+def test_tool_result_defaults():
+    r = ToolResult(ok=True, content="{}")
+    assert r.truncated is False and r.error is None and r.trace_id is None
+
+
+def test_llm_response_finish_reason():
+    r = LLMResponse(content="ok", finish_reason="stop",
+                    usage=Usage(prompt_tokens=10, completion_tokens=2))
+    assert r.finish_reason == "stop" and r.content == "ok"
+    with pytest.raises(ValidationError):
+        LLMResponse(content="x", finish_reason="bogus",
+                    usage=Usage(prompt_tokens=1, completion_tokens=1))
+
+
+def test_scan_row_construct():
+    row = ScanRow(id="s1", target_id="t1", state=ScanState.RUNNING, phase=ScanPhase.DETECT,
+                  created_at="2026-10-01T00:00:00", updated_at="2026-10-01T00:01:00")
+    assert row.state is ScanState.RUNNING and row.error_ctx is None
+
+
+def test_start_scan_request_defaults():
+    req = StartScanRequest(targets=["http://localhost:8080/"])
+    assert req.checks is None and req.ci is False and req.max_concurrency == 3
+
+
 def test_package_reexports():
     import vulnhound.contracts as c
 
     assert c.Param is Param
     assert c.Evidence is Evidence
     assert c.CheckDef is CheckDef
+
+
+def test_package_reexports_all_domains():
+    import vulnhound.contracts as c
+
+    assert c.Scope is Scope
+    for name in ("AuthorizationRecord", "ApprovalRequest", "ApprovalDecision", "OutboundRequest",
+                 "DenyReason", "GuardDecision", "Permission", "ToolCtx", "ToolError", "ToolResult",
+                 "ToolCall", "LLMMessage", "Usage", "LLMResponse", "ScanRow", "ScanEventRow",
+                 "HttpTraceRow", "AgentTraceRow", "StartScanRequest", "ScanRef", "ScanSnapshot",
+                 "TraceView", "ApprovalView"):
+        assert hasattr(c, name), f"contracts 缺少导出: {name}"
