@@ -90,7 +90,7 @@ flowchart LR
 
 ## 4. 模块解耦与接口契约
 
-> 完整契约定义见 **[docs/contracts/](../../contracts/README.md)**：解耦架构图（标准组件图）、全部数据类型字段（[01](../../contracts/01-data-contracts.md)）、六接缝协议签名（[02](../../contracts/02-seam-protocols.md)）、四角色 I/O schema（[03](../../contracts/03-agent-io-schemas.md)）、service/CLI/API 契约（[04](../../contracts/04-service-api.md)）。本节是摘要。
+> 完整契约定义见 **[docs/contracts/](../../contracts/README.md)**：解耦架构图（标准组件图）、全部数据类型字段（[01](../../contracts/01-data-contracts.md)）、六接缝协议签名（[02](../../contracts/02-seam-protocols.md)）、四角色 I/O schema（[03](../../contracts/03-agent-io-schemas.md)）、service/API 契约（[04](../../contracts/04-service-api.md)）。本节是摘要。
 
 ### 4.1 contracts 共享契约包（解耦的机制核心）
 
