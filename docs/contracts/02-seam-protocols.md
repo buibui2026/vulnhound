@@ -121,8 +121,8 @@ class ScanPhase(str, Enum):
     recon, crawl, analyze, detect, verify, triage, report = range(7)
 
 class ScanEvent(str, Enum):
-    submit, approve, reject, schedule, phase_done, fail, retry, \
-    pause, resume, cancel, complete, retest, retest_done = range(13)
+    submit, authorize, approve, reject, schedule, phase_done, fail, retry, \
+    pause, resume, cancel, complete, retest, retest_done = range(14)
 
 def next_state(current: ScanState, event: ScanEvent) -> ScanState:
     """纯函数迁移表。非法组合抛 IllegalTransition(current, event)。
@@ -135,15 +135,18 @@ def next_phase(current: ScanPhase) -> ScanPhase | None: ...
 
 | 当前状态 | 事件 | 目标状态 |
 |---|---|---|
-| created | submit | awaiting_approval（清单未命中）/ authorized（清单内，由 service 判定后直接 schedule） |
+| created | submit | awaiting_approval（清单未命中，进入人工审批） |
+| created | authorize | authorized（清单内目标直通） |
 | awaiting_approval | approve | authorized |
 | awaiting_approval | reject | rejected（终态） |
 | authorized | schedule | running |
-| running | phase_done（=report） | completed |
-| running | phase_done（其他） | running（phase 推进） |
+| running | phase_done | running（phase 推进，状态不变） |
+| running | complete | completed |
 | running | fail | failed |
 | running | pause | paused |
+| running | cancel | cancelled（终态） |
 | paused | resume | running（回 scan.phase 断点） |
+| paused | cancel | cancelled（终态） |
 | failed | retry | running |
 | failed | cancel | cancelled（终态） |
 | completed | retest | retesting |
