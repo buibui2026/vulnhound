@@ -419,6 +419,7 @@ vulnhound/
 |---|---|
 | [docs/diagrams/](../../diagrams/) | 四张系统级图：DFD（L0 上下文 + L1 分解）、Scan 状态机、一次扫描完整生命周期、全链路时序 |
 | [docs/contracts/](../../contracts/) | **接口契约**：解耦架构图、跨模块数据类型全字段定义、六接缝协议签名、四角色 I/O schema、service/CLI/API 契约与退出码映射 |
+| [docs/modules/boundaries.md](../../modules/boundaries.md) | **模块职责与边界矩阵**：唯一归属表、每模块做/不做/import 边界/契约面、边界五律、并行工作流（A–D 线） |
 | [docs/modules/](../../modules/) | 13 个模块文档（cli/api/service/orchestrator/engine/agents/tools/mcp/skills/auth/vulndb/store/report），统一模板：职责边界/接口/模块级 DFD/数据契约/依赖/错误处理/测试要点/关联里程碑 |
 
 ## 24. 非目标（二期范围）
