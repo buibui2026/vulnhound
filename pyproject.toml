@@ -1,0 +1,55 @@
+[project]
+name = "vulnhound"
+version = "0.1.0"
+description = "Web 漏洞扫描系统"
+readme = "README.md"
+authors = [
+    { name = "yk", email = "yk201910250@outlook.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "fastapi>=0.142.2",
+    "httpx>=0.28.1",
+    "pydantic>=2.13.5",
+    "pydantic-settings>=2.15.0",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.15",
+    "pyright>=1.1.414",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "ruff>=0.16.9",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = ["integration: 需要 DVWA 靶场（VH_LAB=1 才跑）"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.pyright]
+include = ["src"]
+
+[tool.importlinter]
+root_packages = ["vulnhound"]
+
+[[tool.importlinter.contracts]]
+name = "分层单向依赖"
+type = "layers"
+layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
+
+[[tool.importlinter.contracts]]
+name = "contracts 零依赖"
+type = "independence"
+modules = ["vulnhound.contracts"]
