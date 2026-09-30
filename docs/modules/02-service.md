@@ -1,4 +1,4 @@
-# service — 业务逻辑层（CLI 与 FastAPI 的共同地基）
+# service — 业务逻辑层（FastAPI 的地基）
 
 > 全部用例的编排入口：api 是它唯一的薄壳。未来加 Web 面板时这层原样复用。
 

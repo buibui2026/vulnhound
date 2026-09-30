@@ -386,7 +386,7 @@ vulnhound/
   src/vulnhound/
     contracts/              # 共享契约包（零依赖）：数据类型 + Protocol + 异常
     api/                    # FastAPI 路由 + pydantic schema（唯一入口）
-    service/                # 业务逻辑（CLI 与 FastAPI 共用）
+    service/                # 业务逻辑（api 层调用，未来 Web 面板复用）
     orchestrator/           # 状态机 + 调度器
     engine/                 # crawler / detectors / verifiers
     agents/                 # runtime + 四角色定义
