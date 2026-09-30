@@ -30,6 +30,16 @@ from vulnhound.contracts.errors import (
     VulnhoundError,
 )
 from vulnhound.contracts.llm import LLMMessage, LLMResponse, ToolCall, Usage
+from vulnhound.contracts.protocols import (
+    Detector,
+    EngineCtx,
+    GateKeeper,
+    GateSender,
+    LLMClient,
+    Store,
+    Tool,
+    Verifier,
+)
 from vulnhound.contracts.results import Evidence, Finding, Severity
 from vulnhound.contracts.rows import AgentTraceRow, HttpTraceRow, ScanEventRow, ScanRow
 from vulnhound.contracts.service_io import (
@@ -55,14 +65,19 @@ __all__ = [
     "CandidateFinding",
     "CheckDef",
     "DenyReason",
+    "Detector",
+    "EngineCtx",
     "Entry",
     "EntryId",
     "Evidence",
     "Finding",
     "FindingChain",
+    "GateKeeper",
+    "GateSender",
     "GuardDecision",
     "HttpTraceRow",
     "IllegalTransition",
+    "LLMClient",
     "LLMMessage",
     "LLMResponse",
     "LLMUnavailable",
@@ -84,7 +99,9 @@ __all__ = [
     "Severity",
     "SiteMap",
     "StartScanRequest",
+    "Store",
     "TargetUnreachable",
+    "Tool",
     "ToolCall",
     "ToolCtx",
     "ToolError",
@@ -92,6 +109,7 @@ __all__ = [
     "TraceView",
     "Usage",
     "Verdict",
+    "Verifier",
     "VulnhoundError",
     "next_phase",
     "next_state",

@@ -15,6 +15,7 @@ from vulnhound.contracts.engine import (
     Verdict,
 )
 from vulnhound.contracts.llm import LLMResponse, Usage
+from vulnhound.contracts.protocols import GateKeeper, Store
 from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import ScanRow
 from vulnhound.contracts.service_io import StartScanRequest
@@ -141,3 +142,20 @@ def test_package_reexports_all_domains():
                  "HttpTraceRow", "AgentTraceRow", "StartScanRequest", "ScanRef", "ScanSnapshot",
                  "TraceView", "ApprovalView"):
         assert hasattr(c, name), f"contracts 缺少导出: {name}"
+
+
+def test_protocols_are_runtime_checkable():
+    assert getattr(Store, "__runtime_checkable__", False)
+    assert getattr(GateKeeper, "__runtime_checkable__", False)
+
+
+def test_protocols_reexported():
+    import vulnhound.contracts as c
+
+    assert c.Store is Store and c.GateKeeper is GateKeeper
+    for name in ("Detector", "Verifier", "Tool", "LLMClient", "EngineCtx", "GateSender"):
+        assert hasattr(c, name), f"contracts 缺少导出: {name}"
+
+
+def test_bases_importable():
+    import tests.contracts.bases as b  # noqa: F401

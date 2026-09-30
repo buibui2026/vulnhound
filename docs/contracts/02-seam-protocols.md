@@ -5,12 +5,15 @@
 ## §1 检测器接缝（engine ↔ vulndb）
 
 ```python
+GateSender = Callable[[OutboundRequest], Awaitable[BaselineResponse]]
+# 唯一出站函数类型（包装 GateKeeper，自动限速+trace）
+
 class EngineCtx(BaseModel):
     """检测器运行上下文：检测器只能通过它出站，不能自建 HTTP 客户端。"""
     scan_id: str
     check: CheckDef                          # 本检测器绑定的漏洞定义
-    session: SessionInfo | None              # 登录会话
-    send: "GateSender"                       # 唯一出站函数（包装 GateKeeper，自动限速+trace）
+    session: SessionInfo | None = None       # 登录会话
+    send: GateSender                         # 唯一出站函数（包装 GateKeeper，自动限速+trace）
 
 class Detector(Protocol):
     """一个 vulndb check 的检测逻辑。实现规则：
@@ -71,7 +74,9 @@ class Store(Protocol):
     # —— 扫描 ——
     async def create_scan(self, target_id: str, requested_checks: list[str]) -> ScanRow: ...
     async def transition_scan(self, scan_id: str, event: ScanEvent, *,
-                              trigger: str, reason: str | None) -> ScanRow: ...
+                              trigger: str, reason: str | None = None,
+                              phase: ScanPhase | None = None) -> ScanRow: ...
+                              # phase_done 迁移时同步推进 scan.phase（断点恢复粒度）
     async def get_scan(self, scan_id: str) -> ScanRow: ...
     async def list_scans(self, states: list[ScanState] | None = None) -> list[ScanRow]: ...
     # —— 授权（D1）——
