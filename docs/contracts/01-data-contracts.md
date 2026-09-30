@@ -96,11 +96,11 @@ class AuthorizationRecord(BaseModel):
     scope: Scope = Scope()
     allowed_check_ids: list[str] | Literal["all"]   # "all" 必须显式写
     expires_at: datetime
-    approved_by: str                          # 如 "cli:yangkun"
+    approved_by: str                          # 如 "api:yangkun"
     notes: str | None = None
 
 class ApprovalRequest(BaseModel):
-    """AuthGuard → CLI/API → 工程师 的审批单。"""
+    """AuthGuard → API → 工程师 的审批单（GET /scans/{id}/approval）。"""
     target: str
     scope: Scope
     requested_check_ids: list[str]            # 来自 vulndb 目录

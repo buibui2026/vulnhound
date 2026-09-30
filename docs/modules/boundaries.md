@@ -1,6 +1,6 @@
 # 模块职责与边界矩阵（并行开发执行依据）
 
-> 每个模块回答四件事：**做什么 / 不做什么（归谁）/ 允许 import 谁 / 对外契约面**。配合[并行策略](#并行工作流)与[唯一归属表](#唯一归属表)，任两个模块的交界处只有一条规则可查。单模块详情见各 [01–13 文档](./README.md)。
+> 每个模块回答四件事：**做什么 / 不做什么（归谁）/ 允许 import 谁 / 对外契约面**。配合[并行策略](#并行工作流)与[唯一归属表](#唯一归属表)，任两个模块的交界处只有一条规则可查。单模块详情见各 [01–12 文档](./README.md)。
 
 ## 唯一归属表（一件事只归一个模块）
 
@@ -12,7 +12,7 @@
 | LLM 调用 | `agents` 的 `LLMClient` | 只有 AgentSession 内部使用 |
 | payload 与检测规则 | `vulndb`（数据）+ `engine`（执行） | 报告/授权只读 CheckDef 派生信息 |
 | 误报过滤 / 研判 | `agents` Triage 角色 | 输出 TriageOutput，engine/orchestrator 消费 |
-| 终端交互 / HTTP 端点 | `cli` / `api` | service 不感知入口形态 |
+| HTTP 端点（唯一入口） | `api` | service 不感知 HTTP 形态 |
 | 契约类型定义 | `contracts` 包 | 所有人 import，无人绕过自定义跨模块类型 |
 | MCP 进程管理 | `mcp` | tools 只收到适配好的 Tool 实例 |
 | skill 脚本执行 | **无人自动执行** | 仅 agent 显式调用且走 destructive 权限 |
@@ -22,8 +22,7 @@
 | 模块 | ✅ 做什么 | ❌ 不做什么（归谁） | 允许 import | 对外契约面 | 工作流 |
 |---|---|---|---|---|---|
 | **contracts** | 跨模块数据类型（pydantic）、六接缝 Protocol、异常体系、状态迁移表纯函数 | 任何业务逻辑、任何 I/O、读配置 | **无**（零依赖） | 它即契约面 | M0 串行（冻结点） |
-| **cli** | 命令解析（typer）、终端渲染、交互审批 UI、退出码 | 业务逻辑（→service）、碰 store/engine/agents、自己发包 | service、contracts | 消费 `StartScanRequest` 等请求模型 | D |
-| **api** | FastAPI 路由、pydantic schema、错误码映射、OpenAPI | 业务逻辑（→service）、扫描执行 | service、contracts | 同 cli 一组模型；HTTP=领域异常映射表 | D |
+| **api** | FastAPI 路由、pydantic schema、审批端点、错误码映射、OpenAPI | 业务逻辑（→service）、扫描执行 | service、contracts | 请求/响应模型 + 领域异常→HTTP 映射表 | D |
 | **service** | 用例编排（start/approve/pause/retest/trace/插件管理）、领域异常体系 | 状态规则（→next_state）、SQL（→store）、HTTP 细节（→cli/api） | orchestrator、auth、store、skills、mcp、report、contracts | `ScanService` 等用例签名 | D |
 | **orchestrator** | 迁移执行（调 next_state+落事件）、phase 推进、TargetScheduler 并发、断点恢复、retest 编排 | 出站请求（→auth）、LLM（→agents）、SQL（→store）、自己跑检测（只发 phase 指令） | engine、agents、store、contracts | `EngineTask/AgentTask` 派发，收 `CandidateFinding/Verdict/角色Output` | D（mock 先行） |
 | **engine** | crawler 入口发现、检测器×7、verifiers、基线采集 | 研判（→agents triage）、授权（→auth）、决定何时跑（→orchestrator）、直接写库（经编排） | contracts（经 EngineCtx.send 出站） | `Detector/Verifier` 协议；产出 `SiteMap/CandidateFinding/Verdict` | **A**（7 检测器内部再并行） |
@@ -34,7 +33,7 @@
 | **auth** | 授权清单匹配（pattern/过期/检测项）、审批单生成、令牌桶限速、`GateKeeper.check/send`（先落 trace 再发包）、授权生命周期 | 构造请求内容（调用方的事）、状态迁移（→orchestrator）、扫描决策 | store、contracts | `GateKeeper` 协议、`GuardDecision`、授权域类型 | **C** |
 | **vulndb** | CheckDef 定义/加载/校验、detector/verifier 工厂绑定、检测项目录供给 | 执行检测（→engine）、授权判断（→auth） | contracts | `CheckDef` 全 schema | A（随检测器线） |
 | **store** | SQLite 访问（WAL 单写）、迁移、事务原子性、三个查询视图 | 任何业务语义（谁在何时写什么由上层定） | contracts | `Store` 协议、存储行类型 | C |
-| **report** | 报告数据组装、Jinja2 渲染（MD/HTML）、重渲染、HTML 转义 | 研判（→triage）、叙事生成（消费 ReportOutput，缺则纯模板） | store、vulndb、contracts | 渲染产物 + `vh report gen` 用例 | C（M5 前任意时点） |
+| **report** | 报告数据组装、Jinja2 渲染（MD/HTML）、重渲染、HTML 转义 | 研判（→triage）、叙事生成（消费 ReportOutput，缺则纯模板） | store、vulndb、contracts | 渲染产物 + `GET /scans/{id}/report` 用例 | C（M5 前任意时点） |
 | **lab/（非模块）** | DVWA docker-compose、一键初始化 | — | — | `make lab-up` | 随 M0，独立并行 |
 | **CI（非模块）** | import-linter 门禁、契约测试、DVWA 集成 | — | — | workflows | 随 M0 起持续 |
 
@@ -54,7 +53,7 @@ M0（串行冻结点）: contracts + 契约测试骨架 + lab 靶场
 A 线: vulndb + engine（7 检测器可再拆 7 个并行位）
 B 线: agents + tools + mcp + skills（mcp 与 skills 内部并行）
 C 线: auth + store + report
-D 线: orchestrator + service + cli/api（对契约 mock 先行）
+D 线: orchestrator + service + api（对契约 mock 先行）
         ↓ 汇合① M1: 各线最小实现合入，DVWA 端到端竖切跑通
         ↓ M2/M3/M4 = 天然并行窗口（三线互不阻塞）
         ↓ 汇合② M5: 并发调度 + FastAPI + retest + CI 全绿

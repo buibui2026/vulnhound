@@ -29,7 +29,7 @@ references:
 
 ## MVP 七条
 
-`sqli-error / sqli-blind-time / xss-reflected / cmd-injection / file-inclusion / file-upload / sensitive-files`（各条检测/验证逻辑见 [engine 模块](./05-engine.md) 表格）。
+`sqli-error / sqli-blind-time / xss-reflected / cmd-injection / file-inclusion / file-upload / sensitive-files`（各条检测/验证逻辑见 [engine 模块](./04-engine.md) 表格）。
 
 ## 模块 DFD
 

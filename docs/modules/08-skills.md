@@ -9,11 +9,12 @@
 
 ## 使用方式
 
-```bash
-vh skill install https://github.com/anthropics/skills   # 或本地路径
-vh skill list
-vh skill remove <name>
+```http
+POST /skills {"source":"https://github.com/anthropics/skills"}   # 或本地路径
+GET /skills
+DELETE /skills/<name>
 ```
+（也可直接把 skill 目录放进 skills 目录，效果等同）
 
 安装位置：`~/.vulnhound/skills/`（全局）；项目级 `.vh/skills/` 可覆写。
 
@@ -35,7 +36,7 @@ report:
 
 ```mermaid
 flowchart LR
-    src["git URL / 本地路径"] -->|"vh skill install"| installer(["安装器<br/>拷贝+校验 SKILL.md格式"])
+    src["git URL / 本地路径"] -->|"POST /skills"| installer(["安装器<br/>拷贝+校验 SKILL.md格式"])
     installer --> disk[("skill 目录<br/>~/.vulnhound/skills · .vh/skills")]
     disk -->|"frontmatter 解析"| index(["技能索引<br/>name+description"])
     index -->|"注入 system prompt"| agents

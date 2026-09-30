@@ -46,7 +46,7 @@ flowchart TD
 ## 依赖
 
 - 依赖：`store`（清单+trace 落库）。
-- 被依赖：`engine`、`tools`、`service`（管理用例 `vh auth list/revoke/renew`）。**不依赖 orchestrator**（门卫与状态机解耦，双保险）。
+- 被依赖：`engine`、`tools`、`service`（管理用例 `GET/DELETE /authorizations`）。**不依赖 orchestrator**（门卫与状态机解耦，双保险）。
 
 ## 错误处理
 

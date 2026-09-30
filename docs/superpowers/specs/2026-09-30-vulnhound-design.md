@@ -28,7 +28,7 @@ VulnHound 是一个**面向授权目标的 Web 外部站点漏洞扫描系统**�
 
 | # | 决策点 | 结论 |
 |---|--------|------|
-| D1 | 产品形态 | CLI 核心 + FastAPI 后端：service 层即 FastAPI 应用（CLI 进程内直调 service 函数；同一 service 层挂 FastAPI 路由即 `vh server` API 后端，CI/未来 Web 面板共用） |
+| D1 | 产品形态 | **FastAPI 后端（REST API 唯一入口，无 CLI）**：service 层挂 FastAPI 路由；工程师/CI/未来 Web 面板全部走 API，human-in-loop 审批经审批端点（GET /scans/{id}/approval + POST /scans/{id}/approve） |
 | D2 | 技术栈 | Python（asyncio + httpx + pydantic + FastAPI + uvicorn + SQLite + Jinja2） |
 | D3 | 智能分布 | 混合架构：确定性引擎做检测（快/可复现/便宜），LLM agent 做研判（入口分析/误报过滤/POC 决策/报告叙事） |
 | D4 | LLM 接入 | OpenAI 兼容协议，base_url/api_key/model 全可配；不绑特定厂商 SDK |
@@ -46,9 +46,8 @@ flowchart LR
     mcp["MCP Server（可选）"]
     out["报告交付"]
 
-    subgraph L1["入口层（thin，两个薄前端）"]
-        cli(["vh CLI 命令"])
-        api(["FastAPI 后端 · vh server"])
+    subgraph L1["入口层（唯一薄入口）"]
+        api(["FastAPI 后端 · REST API"])
     end
     subgraph L2["业务与编排"]
         svc(["service 业务用例<br/>pydantic 模型共享"])
@@ -65,8 +64,8 @@ flowchart LR
     report(["report · Jinja2<br/>MD/HTML 渲染"])
     contracts[("contracts 契约包<br/>数据类型+Protocol+异常<br/>零依赖·依赖图最底层")]
 
-    eng -->|"命令 / HTTP"| cli & api
-    cli & api -->|"请求模型"| svc
+    eng -->|"HTTP / 审批端点"| api
+    api -->|"请求模型"| svc
     svc -->|"状态操作/编排"| orch
     orch -->|"phase 指令"| engine & agents
     engine & agents -->|"出站（唯一出口）"| guard
@@ -77,7 +76,7 @@ flowchart LR
     engine & agents -.->|"落库/取证"| store
     store -->|"findings+证据"| report
     report -->|"报告"| out
-    cli & api & svc & orch & engine & agents & guard & tools & skills & store & report ==>|"import 契约（唯一允许的横向依赖）"| contracts
+    api & svc & orch & engine & agents & guard & tools & skills & store & report ==>|"import 契约（唯一允许的横向依赖）"| contracts
 ```
 
 > 分层依赖规则与六个接缝见第 4 节；四张系统级 DFD 图见 [docs/diagrams/](../../diagrams/)。
@@ -91,7 +90,7 @@ flowchart LR
 
 ## 4. 模块解耦与接口契约
 
-> 完整契约定义见 **[docs/contracts/](../../contracts/README.md)**：解耦架构图（DFD 范式）、全部数据类型字段（[01](../../contracts/01-data-contracts.md)）、六接缝协议签名（[02](../../contracts/02-seam-protocols.md)）、四角色 I/O schema（[03](../../contracts/03-agent-io-schemas.md)）、service/CLI/API 契约（[04](../../contracts/04-service-api.md)）。本节是摘要。
+> 完整契约定义见 **[docs/contracts/](../../contracts/README.md)**：解耦架构图（标准组件图）、全部数据类型字段（[01](../../contracts/01-data-contracts.md)）、六接缝协议签名（[02](../../contracts/02-seam-protocols.md)）、四角色 I/O schema（[03](../../contracts/03-agent-io-schemas.md)）、service/CLI/API 契约（[04](../../contracts/04-service-api.md)）。本节是摘要。
 
 ### 4.1 contracts 共享契约包（解耦的机制核心）
 
@@ -99,7 +98,7 @@ flowchart LR
 
 ```
 允许：任何模块 → contracts（唯一"横向"依赖——它是数据定义，不是加工）
-允许：cli/api → service → orchestrator → engine/agents → tools → auth → store
+允许：api → service → orchestrator → engine/agents → tools → auth → store
 禁止：engine ──import──> agents（及反向）   ← 两子系统只经 orchestrator 汇合
 禁止：下层 import 上层；禁止绕过 contracts 自定义跨模块类型；依赖图无环。
 （import-linter 在 CI 强制，违规即红）
@@ -133,35 +132,28 @@ flowchart LR
 
 ## 5. 扫描状态机（重新设计）
 
+标准状态机图（完整版见 [docs/diagrams/state-machine.md](../../diagrams/state-machine.md)）：
+
 ```mermaid
-flowchart LR
-    eng["安全工程师<br/>vh CLI / FastAPI"]
-    ci["CI / CD（--ci 模式）"]
-    report_out["报告交付"]
-    rejected_out["rejected 终态<br/>未授权 / fail-closed"]
-    cancelled_out["cancelled 终态"]
-    authlist[("D1 授权清单")]
-    events[("D2 scan_events<br/>迁移轨迹")]
-
-    created(["created<br/>建扫描记录"]) -->|"查 D1 未命中"| awaiting(["awaiting_approval<br/>human-in-loop 卡点"])
-    awaiting -->|"批准 y"| authorized(["authorized<br/>待调度"])
-    awaiting -->|"拒绝 n"| rejected_out
-    ci -.->|"未授权·不交互"| rejected_out
-    authorized -->|"调度启动"| running(["running<br/>phase: recon→…→report"])
-    running -->|"报告产出"| completed(["completed 终态<br/>报告已产出"])
-    completed -->|"vh scan retest"| retesting(["retesting<br/>重放 POC"])
-    retesting -->|"复测完成"| completed
-    running -->|"pause/崩溃"| paused(["paused<br/>断点保存"])
-    paused -->|"resume·回断点"| running
-    running -->|"阶段异常"| failed(["failed<br/>保留上下文"])
-    failed -->|"从断点重试"| running
-    failed -->|"cancel"| cancelled_out
-    completed -->|"报告文件"| report_out
-    awaiting -.->|"读取/写入授权"| authlist
-    created & running & completed -.->|"每次迁移落事件<br/>（时间戳+触发者）"| events
-
-    classDef terminal fill:#fdecea,stroke:#c0392b
-    class completed,rejected_out,cancelled_out terminal
+stateDiagram-v2
+    [*] --> created : POST /scans
+    created --> awaiting_approval : 查授权清单未命中
+    created --> authorized : 清单内目标（即时通过）
+    awaiting_approval --> authorized : POST /scans/{id}/approve
+    awaiting_approval --> rejected : 拒绝 / CI fail-closed
+    authorized --> running : 调度启动
+    running --> running : phase_done（recon→…→report 推进）
+    running --> completed : phase_done（report 完成）
+    completed --> retesting : POST /scans/{id}/retest
+    retesting --> completed : 复测完成
+    running --> paused : pause / 崩溃重启
+    paused --> running : resume·回断点
+    running --> failed : 阶段异常
+    failed --> running : retry·从断点重试
+    failed --> cancelled : cancel
+    completed --> [*]
+    rejected --> [*]
+    cancelled --> [*]
 ```
 
 顶级状态：`created / awaiting_approval / rejected / authorized / running / paused / failed / cancelled / completed / retesting`。running 内部以 `phase` 字段推进：`recon → crawl → analyze → detect → verify → triage → report`（不做成顶级状态）。完整版（含状态说明表）见 [docs/diagrams/state-machine.md](../../diagrams/state-machine.md)。
@@ -177,7 +169,7 @@ flowchart LR
 
 ## 6. 数据流（单目标一次扫描）
 
-1. `vh scan start --target http://localhost:8080` → AuthGuard 查授权清单 → 未命中 → CLI 展示【目标+范围+将执行的检测项】→ y/n 审批 → 命中写入清单（含检测项与有效期）。
+1. `POST /scans {targets}` → AuthGuard 查授权清单 → 未命中 → API 返回审批单（`GET /scans/{id}/approval`）→ 人工 `POST /scans/{id}/approve` → 授权写入清单（含检测项与有效期）。
 2. 建扫描记录 → `authorized`。
 3. **recon/crawl**：crawler 产出 SiteMap（URL、表单、参数、上传点、登录口）。
 4. **analyze**：Recon Agent 研判 SiteMap —— 标记可测入口、完成登录建立会话（DVWA 凭据来自配置）。
@@ -185,7 +177,7 @@ flowchart LR
 6. **verify**：Verifier 低影响 POC 复核（时间盲注重放 ≥2 次、canary 二次确认等）。
 7. **triage**：Triage Agent 研判 —— 基线响应对比、识别 WAF 拦截页/错误页伪装 → confirmed / false_positive / needs_review（判定理由落库）。
 8. **report**：Report Agent 叙事 + Jinja2 渲染 Markdown/HTML → `completed`。
-9. `vh scan retest <id>`：对历史 confirmed findings 重放 POC，产出修复复测结论。
+9. `POST /scans/{id}/retest`：对历史 confirmed findings 重放 POC，产出修复复测结论。
 
 ## 7. Trace 体系（审计 + 取证 + 可复现）
 
@@ -198,7 +190,7 @@ SQLite 四张表构成完整链条：
 | `agent_traces` | 每次 LLM 调用：角色、消息摘要、工具调用序列、token 消耗、最终输出 | agent 行为可观测，误报可归因 |
 | `evidence` | finding 证据链：原始请求/响应片段 + POC 复现步骤 | 报告取证 |
 
-- CLI：`vh trace <scan-id>` 看时间线；`vh trace --finding <fid>` 看单个漏洞完整链路（哪个入口 → 什么 payload → 什么响应 → 谁判定为真）。
+- API：`GET /scans/{id}/trace` 看时间线；`GET /findings/{fid}/trace` 看单个漏洞完整链路（哪个入口 → 什么 payload → 什么响应 → 谁判定为真）。
 - **不变量 D**：无 http_trace 记录的请求不允许发出（先落库再发包，零遗漏）。
 
 ## 8. 漏洞库（vulndb）
@@ -262,22 +254,22 @@ LLM 不可用/超预算**不阻塞扫描**：Triage 降级为全部标 `needs_re
 |---|---|---|
 | `safe` | 纯读本地（get_sitemap、get_findings、load_skill） | 直接执行 |
 | `network` | 出站（http_request、run_check） | AuthGuard 校验授权 + 限速 + trace 落库 |
-| `destructive` | 对目标尝试性写入（文件上传尝试、存储型 XSS 注入） | 需授权清单中该检测项被显式批准；交互模式首次可二次确认 |
+| `destructive` | 对目标尝试性写入（文件上传尝试、存储型 XSS 注入） | 需授权清单中该检测项被显式批准（审批端点可二次确认） |
 
 - MVP **不提供** agent bash 工具（安全底线；二期再评估带审批版本）。
 
 ## 11. MCP Client
 
 - MVP 支持 stdio transport（任意命令，如 `npx -y some-mcp`）；SSE/streamable HTTP 二期。
-- `vh mcp add <name> -- <command...>` 注册外部 server；启动时 `list_tools` 拉取工具清单。
+- `POST /mcps {name, command}` 注册外部 server；启动时 `list_tools` 拉取工具清单。
 - 权限映射：按 MCP 注解（readOnlyHint→safe），无注解默认 `network`（保守）。
 - MCP 工具自动进入 agent 工具池（per-agent 可排除）→ nmap/ffuf/nuclei 等 MCP 封装均可挂载补能力。
-- **信任边界**：MCP server 是黑盒进程，其出站行为无法逐包过 AuthGuard —— 挂载 MCP server 本身需要用户确认信任（`vh mcp add` 时交互确认）；目标级授权仍对所有内置工具强制。此边界写入文档。
+- **信任边界**：MCP server 是黑盒进程，其出站行为无法逐包过 AuthGuard —— 挂载 MCP server 本身需要用户确认信任（`POST /mcps` 时确认）；目标级授权仍对所有内置工具强制。此边界写入文档。
 
 ## 12. Skill 系统
 
 - 兼容 **Anthropic Agent Skills 格式**（SKILL.md：YAML frontmatter + markdown 正文，可带 scripts/、references/）。anthropics/skills 仓库及社区 skill 直接可装。
-- 安装：`vh skill install <git-url> | <本地路径>` → `~/.vulnhound/skills/`；项目级 `.vh/skills/` 可覆写。`vh skill list/remove` 管理。
+- 安装：`POST /skills {source: git-url | 本地路径}` → `~/.vulnhound/skills/`（或直接放置目录）；项目级 `.vh/skills/` 可覆写。`GET/DELETE /skills` 管理。
 - 注入策略（防上下文爆炸）：
   - 运行时仅将各 skill 的 name+description 注入 agent 作为技能索引；
   - agent 通过 `load_skill(name)` 工具按需读全文；
@@ -295,15 +287,15 @@ scope:
   max_rate: 5            # 默认保守限速（req/s），per-target
 allowed_check_ids: [sqli-error, xss-reflected, ...]   # 来自 vulndb；"all" 须显式
 expires_at: 2026-10-30
-approved_by: cli:yangkun
+approved_by: api:yangkun
 notes: ...
 ```
 
 流程：
 
-1. 出站请求 → AuthGuard 匹配 target_pattern（且未过期）→ 未命中 → 交互模式弹审批（展示目标/范围/检测项/有效期选项）/ CI 模式直接 `rejected`（fail-closed）→ 批准后写入清单。
+1. 出站请求 → AuthGuard 匹配 target_pattern（且未过期）→ 未命中 → API 审批回路（GET approval 取单 → POST approve 提交）/ CI 模式直接 `rejected`（fail-closed）→ 批准后写入清单。
 2. 命中但检测项不在 allowed_check_ids → 该检测器跳过，报告注明"未授权检测项未执行"。
-3. `vh auth list / revoke / renew` 管理清单。
+3. `GET / POST / DELETE /authorizations` 管理清单（CI 预授权走这里）。
 4. 限速：per-target 令牌桶，默认 5 req/s 可配（对外部目标友好）。
 
 ## 14. 检测/验证管线（引擎侧）
@@ -339,7 +331,7 @@ notes: ...
 
 - TargetScheduler：scan 队列 + asyncio semaphore（默认并发 3，可配）。
 - per-target 独立限速与授权上下文；目标间故障隔离（一个目标失败不影响其他）。
-- `vh scan start A B C` / `--targets-file targets.txt`；`vh status` 查看所有 scan 状态机快照。
+- `POST /scans {targets: [A, B, C]}`；`GET /scans` 查看所有 scan 状态机快照。
 
 ## 17. 报告
 
@@ -372,16 +364,16 @@ notes: ...
 
 | 里程碑 | 内容 | 验收标准 |
 |---|---|---|
-| **M0 骨架+契约** | pyproject + **contracts 包（全部数据类型/六接缝协议/异常）+ 契约测试骨架** + CLI 骨架 + SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 契约测试套件可运行（暂无实现也红得有意义）；首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
+| **M0 骨架+契约** | pyproject + **contracts 包（全部数据类型/六接缝协议/异常）+ 契约测试骨架** + FastAPI 骨架（POST /scans + 审批端点 + authorizations CRUD）+ SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 契约测试套件可运行（暂无实现也红得有意义）；首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
 | **M1 第一条竖切** | crawler + sensitive-files 检测器 + 状态机 v1 + Markdown 报告 v1 | 对 DVWA 扫出 ≥1 个 finding；全链路 trace 完整；**无 LLM 也完整** |
 | **M2 Agent Runtime** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
 | **M3 检测器全家桶** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |
 | **M4 MCP + Skill** | MCP stdio client + 工具接入 + skill 安装/加载 + 挂 1 个开源 skill 实测 | 通过 MCP 工具完成一次辅助检测；skill 索引+按需加载生效；拔掉 MCP/skill 系统照常扫 |
-| **M5 收尾** | 多目标并发 + retest + FastAPI 后端（`vh server`，REST API 覆盖 scan/auth/report/trace）+ HTML 报告 + CI/CD 全绿 + 文档 | 3 目标并发互不干扰；GitHub Actions 集成测试通过；API 与 CLI 完成同一扫描语义一致 |
+| **M5 收尾** | 多目标并发 + retest + API 全量路由（skills/mcps/trace/report）+ OpenAPI 快照门禁 + HTML 报告 + CI/CD 全绿 + 文档 | 3 目标并发互不干扰；GitHub Actions 集成测试通过；OpenAPI 契约快照零漂移 |
 
 开发机制：
 
-1. **竖切先行**：M1 打穿 CLI→授权→爬虫→检测→报告全层（每层最薄但真实连通）；此后每个里程碑在既有接缝上**加插件**而非改层。
+1. **竖切先行**：M1 打穿 API→授权→爬虫→检测→报告全层（每层最薄但真实连通）；此后每个里程碑在既有接缝上**加插件**而非改层。
 2. **接口先行 + 契约测试**：六个接缝先定协议与契约测试，后填实现；接缝两边可并行开发。
 3. **里程碑验收即架构回归测试**：M1 验"引擎不依赖 LLM"；M2 验"接入 agent 引擎零改动"；M4 验"可插拔"。加件时若动了已有层，视为架构回归，当场修。
 4. **模块独立测试**：单测 mock 下层；DVWA 集成测试只验组装后真能打穿真实漏洞。
@@ -393,8 +385,7 @@ vulnhound/
   pyproject.toml            # uv 管理
   src/vulnhound/
     contracts/              # 共享契约包（零依赖）：数据类型 + Protocol + 异常
-    cli/                    # typer 命令（thin，进程内调 service）
-    api/                    # FastAPI 路由 + pydantic schema（vh server）
+    api/                    # FastAPI 路由 + pydantic schema（唯一入口）
     service/                # 业务逻辑（CLI 与 FastAPI 共用）
     orchestrator/           # 状态机 + 调度器
     engine/                 # crawler / detectors / verifiers
@@ -413,14 +404,14 @@ vulnhound/
 
 ## 23. 文档地图（设计交付物索引）
 
-图表全部为 **Markdown + Mermaid**（GitHub/VS Code 直接渲染），四张系统级图 + 每模块一张模块级 DFD，统一采用 DFD 范式图元（矩形=外部实体，圆角胶囊=加工 P#，圆柱=数据存储 D#，带标签箭头=数据流）：
+图表全部为 **Markdown + Mermaid**（GitHub/VS Code 直接渲染），**每个图用其标准记法**（组件图 / 状态机图 / 流程图 / 时序图），不统一为单一范式：
 
 | 位置 | 内容 |
 |---|---|
 | [docs/diagrams/](../../diagrams/) | 四张系统级图：DFD（L0 上下文 + L1 分解）、Scan 状态机、一次扫描完整生命周期、全链路时序 |
-| [docs/contracts/](../../contracts/) | **接口契约**：解耦架构图、跨模块数据类型全字段定义、六接缝协议签名、四角色 I/O schema、service/CLI/API 契约与退出码映射 |
+| [docs/contracts/](../../contracts/) | **接口契约**：解耦架构图（标准组件图）、跨模块数据类型全字段定义、六接缝协议签名、四角色 I/O schema、service/API 契约与错误映射 |
 | [docs/modules/boundaries.md](../../modules/boundaries.md) | **模块职责与边界矩阵**：唯一归属表、每模块做/不做/import 边界/契约面、边界五律、并行工作流（A–D 线） |
-| [docs/modules/](../../modules/) | 13 个模块文档（cli/api/service/orchestrator/engine/agents/tools/mcp/skills/auth/vulndb/store/report），统一模板：职责边界/接口/模块级 DFD/数据契约/依赖/错误处理/测试要点/关联里程碑 |
+| [docs/modules/](../../modules/) | 12 个模块文档（api/service/orchestrator/engine/agents/tools/mcp/skills/auth/vulndb/store/report），统一模板：职责边界/接口/模块数据流图/数据契约/依赖/错误处理/测试要点/关联里程碑 |
 
 ## 24. 非目标（二期范围）
 

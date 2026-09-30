@@ -1,11 +1,11 @@
 # service — 业务逻辑层（CLI 与 FastAPI 的共同地基）
 
-> 全部用例的编排入口：CLI 和 API 都是它的薄壳。未来加 Web 面板时这层原样复用。
+> 全部用例的编排入口：api 是它唯一的薄壳。未来加 Web 面板时这层原样复用。
 
 ## 职责边界
 
 - **做**：用例实现（发起扫描/审批/暂停/重试/复测/报告重渲染/trace 查询/插件管理）、pydantic 请求响应模型、调用 orchestrator 与 store、组织 human-in-loop 回调。
-- **不做**：状态机迁移规则（orchestrator 的）、HTTP 细节（cli/api 的）、SQL（store 的）。
+- **不做**：状态机迁移规则（orchestrator 的）、HTTP 细节（api 的）、SQL（store 的）。
 
 ## 关键用例（接口）
 
@@ -27,7 +27,7 @@ class ReportService: # 渲染/重渲染报告
 
 ```mermaid
 flowchart LR
-    entry["CLI / FastAPI"] -->|"请求模型"| svc(["service 用例编排"])
+    entry["api · FastAPI"] -->|"请求模型"| svc(["service 用例编排"])
     svc -->|"建 scan / 状态操作"| orch(["orchestrator"])
     svc -->|"授权查询/审批单"| auth(["auth · AuthGuard"])
     svc -->|"落库/查询"| store[("SQLite (store)")]
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 数据契约
 
-- 对上：pydantic 请求/响应模型（CLI、API、测试共用）。
+- 对上：pydantic 请求/响应模型（api 与测试共用）。
 - 对下：orchestrator 的 ScanHandle、store 的领域对象、auth 的 AuthorizationRecord。
 
 ## 依赖

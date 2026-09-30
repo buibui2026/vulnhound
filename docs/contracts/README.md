@@ -2,43 +2,40 @@
 
 > 解耦的机制化落地：**跨模块只传契约对象、只调契约协议**。契约集中在 `src/vulnhound/contracts/` 包（零依赖，依赖图最底层），任何模块可 import 它，它不 import 任何业务模块。
 
-## 1. 解耦架构图（DFD 范式）
+## 1. 解耦架构图（标准组件图）
 
-模块 = 加工（圆角），契约包 = 共享数据定义（存储），边标签 = 流动的**契约类型名**。图中只画**允许**的依赖；禁止边见下表。
+方框 = 模块，圆柱 = 契约包/存储，箭头标签 = 流动的契约对象名。图中只画**允许**的依赖；禁止边见下节。
 
 ```mermaid
 flowchart TB
-    eng["安全工程师（外部实体）"]
+    eng["安全工程师 / CI"]
 
     subgraph L1["入口层"]
-        cli(["cli"])
-        api(["api · FastAPI"])
+        api["api · FastAPI"]
     end
     subgraph L2["业务层"]
-        service(["service"])
+        service["service"]
     end
     subgraph L3["编排层"]
-        orch(["orchestrator<br/>状态机+调度"])
+        orch["orchestrator<br/>状态机+调度"]
     end
     subgraph L4["能力层"]
-        engine(["engine<br/>爬虫/检测/验证"])
-        agents(["agents<br/>四角色"])
-        tools(["tools 工具池"])
-        skills(["skills"])
-        mcp(["mcp"])
-        auth(["auth · AuthGuard"])
-        report(["report"])
+        engine["engine<br/>爬虫/检测/验证"]
+        agents["agents<br/>四角色"]
+        tools["tools 工具池"]
+        skills["skills"]
+        mcp["mcp"]
+        auth["auth · AuthGuard"]
+        report["report"]
     end
     subgraph L5["基础层"]
-        store(["store · SQLite"])
+        store["store · SQLite"]
     end
-    subgraph L0["契约层（零依赖，所有人可 import）"]
-        contracts[("contracts 包<br/>数据类型 + Protocol + 异常")]
-    end
+    contracts[("contracts 包<br/>数据类型 + Protocol + 异常")]
 
-    eng -->|"StartScanRequest"| cli & api
-    cli & api -->|"StartScanRequest"| service
-    service -->|"ScanRef / ScanSnapshot"| cli & api
+    eng -->|"StartScanRequest"| api
+    api -->|"StartScanRequest"| service
+    service -->|"ScanRef / ScanSnapshot"| api
     service -->|"ScanEvent"| orch
     orch -->|"EngineTask(SiteMap/授权范围)"| engine
     engine -->|"CandidateFinding / Verdict"| orch
@@ -53,14 +50,14 @@ flowchart TB
     mcp -.->|"Tool 协议实例"| tools
     store & report -.->|"Finding + Evidence"| report
 
-    cli & api & service & orch & engine & agents & tools & skills & mcp & auth & store & report ==>|"import 契约"| contracts
+    api & service & orch & engine & agents & tools & skills & mcp & auth & store & report ==>|"import 契约"| contracts
 ```
 
 ## 2. 依赖规则（import-linter 在 CI 强制）
 
 ```
 允许：任何模块 → contracts（唯一的"横向"依赖，因为它是数据定义不是加工）
-允许：cli/api → service → orchestrator → engine/agents → tools → auth → store
+允许：api → service → orchestrator → engine/agents → tools → auth → store
 禁止：engine ──import──> agents（及反向）        ← 两个子系统只经 orchestrator 汇合
 禁止：下层 import 上层（store 不知道 service 存在）
 禁止：绕过 contracts 定义跨模块传输类型（PR 审查 + lint 规则）
@@ -83,7 +80,7 @@ flowchart TB
 
 - 全部跨模块数据类型字段定义：[01-data-contracts.md](./01-data-contracts.md)
 - 四角色的输入/输出 JSON schema：[03-agent-io-schemas.md](./03-agent-io-schemas.md)
-- CLI / FastAPI 共用的请求响应与退出码/HTTP 映射：[04-service-api.md](./04-service-api.md)
+- FastAPI service 层契约与错误→HTTP 映射：[04-service-api.md](./04-service-api.md)
 
 ## 4. 契约变更纪律
 

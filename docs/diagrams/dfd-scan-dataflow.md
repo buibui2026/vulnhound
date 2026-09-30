@@ -1,31 +1,20 @@
-# 数据流转图（DFD）
+# 数据流转图（标准模块化图：系统上下文 + 模块分解）
 
-> VulnHound 扫描数据流转，采用标准 DFD 范式。本仓库所有图（状态流转/生命周期/时序/模块图）共用这套图元约定。
+> 本页用**标准组件图/模块图**记法：方框 = 模块或外部系统，圆柱 = 数据存储，箭头标签 = 流动的数据/契约对象。每个图各用其标准记法（状态机/流程图/时序图见同目录其他页），不再统一 DFD。
 
-**图例（DFD 图元约定，全文档通用）**
-
-| 图元 | Mermaid 形状 | 含义 |
-|---|---|---|
-| 外部实体 | 矩形 `["…"]` | 数据的源头/终点（人、外部系统）；状态流转图中也用于终态出口 |
-| 加工（进程） | 圆角胶囊 `(["…"])` | 对数据的变换处理，编号 P1…P7；状态流转图中状态亦用加工表达 |
-| 数据存储 | 圆柱 `[("…")]` | 落库的数据集合，编号 D0…D2 |
-| 数据流 | 带标签箭头 | 箭头标签命名流动的**数据资产或触发事件**，而非泛化动作；虚线 = 证据/次要流 |
-
----
-
-## Level 0 —— 上下文图（系统边界）
+## 图 A —— 系统上下文图（系统边界）
 
 ```mermaid
 flowchart LR
-    engineer["安全工程师<br/>vh CLI / FastAPI / CI"]
-    system(["VulnHound<br/>Web 漏洞扫描系统"])
+    engineer["安全工程师<br/>（API / CI 调用方）"]
+    system["VulnHound<br/>Web 漏洞扫描系统<br/>（FastAPI 后端）"]
     target["授权目标站点<br/>DVWA 靶场"]
     llm["LLM API<br/>OpenAI 兼容"]
     mcp["MCP Server<br/>外部工具源（可选）"]
 
-    engineer -->|"启动命令（目标+范围）/ 批准 y"| system
-    system -->|"审批单（检测项/有效期）/ 报告 MD+HTML / trace 查询"| engineer
-    system -->|"HTTP 探测 · payload · POC（经授权门禁+限速）"| target
+    engineer -->|"POST /scans（目标+范围）<br/>POST /scans/{id}/approve（批准）"| system
+    system -->|"202 + scan_id · 审批单（ApprovalView）<br/>报告 MD/HTML · trace 查询"| engineer
+    system -->|"HTTP 探测 · payload · POC<br/>（经授权门卫 + 限速）"| target
     target -->|"页面 · 表单 · 参数 · 响应/延时/回显"| system
     system -->|"研判输入 / 叙事素材"| llm
     llm -->|"判定+理由（JSON）/ 叙事段落"| system
@@ -33,72 +22,63 @@ flowchart LR
     mcp -->|"工具结果"| system
 ```
 
----
-
-## Level 1 —— 系统分解（加工 P1–P7 / 存储 D0–D2）
+## 图 B —— 系统模块分解图（分层 + 模块间数据流）
 
 ```mermaid
-flowchart LR
-    %% ===== 外部实体 =====
-    engineer["安全工程师<br/>vh CLI / FastAPI / CI"]
-    target["授权目标站点<br/>DVWA 靶场"]
-    llm["LLM API"]
-    mcp["MCP Server<br/>（可选）"]
+flowchart TB
+    engineer["安全工程师 / CI"]
 
-    %% ===== 授权与采集 =====
-    p1(["P1 AuthGuard<br/>授权·限速·fail-closed"])
-    d1[("D1 授权清单<br/>目标·检测项·有效期")]
-    p2(["P2 爬虫 Crawler<br/>同源爬取·入口采集"])
+    subgraph entry["入口层"]
+        api["api · FastAPI<br/>REST 唯一入口"]
+    end
+    subgraph biz["业务层"]
+        service["service<br/>业务用例编排"]
+    end
+    subgraph orch_layer["编排层"]
+        orch["orchestrator<br/>状态机 + 多目标调度"]
+    end
+    subgraph capability["能力层"]
+        engine["engine<br/>爬虫/检测器×7/验证器"]
+        agents["agents<br/>Recon/Attack/Triage/Report"]
+        tools["tools 工具池<br/>权限三档"]
+        skills["skills<br/>开源 skill 挂载"]
+        mcp["mcp client<br/>外部工具接入"]
+        auth["auth · AuthGuard<br/>授权清单/限速/trace"]
+        report["report<br/>Jinja2 MD/HTML"]
+        vulndb["vulndb<br/>check YAML ×7"]
+    end
+    subgraph infra["基础层"]
+        store[("store · SQLite<br/>授权清单 D1 · 扫描数据仓 D2")]
+    end
+    contracts["contracts 契约包<br/>跨模块类型 + 协议（零依赖，被所有人 import）"]
 
-    %% ===== 研判与检测 =====
-    p3(["P3 Recon Agent<br/>入口研判·登录会话"])
-    d0[("D0 漏洞库 vulndb<br/>7 类 check YAML")]
-    p4(["P4 检测器 ×7<br/>payload 注入·规则匹配"])
-    p5(["P5 验证器<br/>低影响 POC 复核"])
+    engineer -->|"StartScanRequest / ApprovalDecision"| api
+    api -->|"请求模型"| service
+    service -->|"ScanEvent / 用例调用"| orch
+    orch -->|"EngineTask（SiteMap/授权范围）"| engine
+    orch -->|"AgentTask"| agents
+    engine -->|"CandidateFinding / Verdict"| orch
+    agents -->|"Recon/Triage/Report Output"| orch
+    agents -->|"ToolCall"| tools
+    tools -->|"ToolResult"| agents
+    engine & tools -->|"OutboundRequest"| auth
+    auth -->|"GuardDecision / 放行+限速"| engine & tools
+    auth -->|"探测/payload/POC"| target2["授权目标站点"]
+    agents -->|"研判/叙事"| llm2["LLM API"]
+    mcp -->|"Tool 实例（同协议）"| tools
+    skills -.->|"SkillMeta/Content"| agents
+    vulndb -->|"CheckDef + payload 集"| engine
+    orch & engine & agents & auth -.->|"契约行读写"| store
+    store -->|"findings + 证据链"| report
+    report -->|"报告"| engineer
 
-    %% ===== 定级与交付 =====
-    p6(["P6 Triage Agent<br/>误报过滤·定级"])
-    d2[("D2 扫描数据仓<br/>trace·finding·证据")]
-    p7(["P7 Report Agent<br/>叙事 + Jinja2 渲染"])
-    report_out["报告交付<br/>工程师 / CI 接收"]
-
-    %% ===== 数据流 =====
-    engineer -->|"启动命令（目标+范围）"| p1
-    p1 -->|"审批单（检测项/有效期）"| engineer
-    engineer -->|"批准 y / 拒绝 n"| p1
-    p1 -->|"授权清单写入"| d1
-    p1 -->|"放行目标（限速）"| p2
-
-    p2 -->|"同源探测请求"| target
-    target -->|"页面·表单·参数"| p2
-    p2 -->|"SiteMap 入口集"| p3
-    p3 -->|"可测入口 + 登录会话"| p4
-
-    d0 -->|"check 定义 + payload 集"| p4
-    p4 -->|"候选 finding（带证据）"| p5
-    p5 -->|"已验证 finding"| p6
-
-    p6 -->|"候选 + 基线对比"| llm
-    llm -->|"判定 + 理由（JSON）"| p6
-    p6 -->|"MCP 工具调用"| mcp
-    mcp -->|"工具结果"| p6
-
-    p6 -->|"confirmed + 判定理由"| d2
-    d2 -->|"findings + 证据链"| p7
-    p7 -->|"报告 MD/HTML"| report_out
-
-    %% ===== 次要流（虚线）=====
-    p3 <-.->|"SiteMap 研判 / 入口方案"| llm
-    p2 -.->|"入口+trace 入库"| d2
-    p4 -.->|"http_trace（先落库再发包）"| d2
+    api & service & orch & engine & agents & tools & skills & mcp & auth & store & report & vulndb ==>|"import"| contracts
 ```
-
----
 
 ## 读图要点
 
-1. **主数据通路**：启动命令 → SiteMap 入口集 → 可测入口 → 候选 finding → 已验证 finding → confirmed → 报告 —— 数据从左到右，标签全是数据资产名。
-2. **授权边界**：所有指向目标站点的数据流（探测/payload/POC）必经 P1 放行；fail-closed；授权记录独立落 D1。
-3. **payload 与目标的 HTTP 往返细节**（请求/响应时序、重放、限速行为）抽象在 DFD 之外，见[时序图](./scan-sequence.md)。
-4. **可插拔件**：LLM 与 MCP 是外部可选实体 —— 拔掉后 P4/P5 照常工作，P6 降级为全部 `needs_review`。
-5. **不变量 D**：无 http_trace 记录的请求不允许发出（先落 D2 再发包，零遗漏）。
+1. **系统边界（图 A）**：人对系统的全部交互只有四个 API 动作（建扫描、批准、取报告、查 trace）；目标站点只被"经门卫的出站流"触碰。
+2. **模块分解（图 B）**：分层单向依赖，箭头标签即跨模块流动的契约对象；`contracts` 被所有模块 import 而不依赖任何人（唯一允许的横向依赖）。
+3. **出站唯一出口**：engine 与 tools 的所有请求都汇到 `auth`（AuthGuard），先落 http_trace 再发包。
+4. **可插拔件**：`mcp`、`skills`、`llm`、`vulndb` 条目均可摘除，主链路不受影响（降级路径见模块文档）。
+5. 时序细节（先落 trace、审批时点、重放）见[时序图](./scan-sequence.md)；状态生命周期见[状态机图](./state-machine.md)。

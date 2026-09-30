@@ -4,7 +4,7 @@
 
 ## 职责边界
 
-- **做**：报告数据组装（findings+证据+trace 索引+未授权检测项清单）、Jinja2 模板渲染（MD 默认 / HTML 可选）、`vh report gen` 重渲染、retest 结论并入。
+- **做**：报告数据组装（findings+证据+trace 索引+未授权检测项清单）、Jinja2 模板渲染（MD 默认 / HTML 可选）、`GET /scans/{id}/report?refresh=true` 重渲染、retest 结论并入。
 - **不做**：风险研判（Triage 的）、叙事生成（Report Agent 的——本模块消费其输出，LLM 不可用时走纯模板）。
 
 ## 报告结构

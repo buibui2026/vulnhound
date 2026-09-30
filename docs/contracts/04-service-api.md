@@ -1,6 +1,6 @@
-# Service 层契约（CLI 与 FastAPI 共用）
+# Service 层契约（FastAPI API 唯一入口）
 
-> 同一组 pydantic 请求/响应模型（`src/vulnhound/contracts/service_io.py`），CLI 进程内调用与 FastAPI 路由消费同一 service 方法。**M5 验收项：同一用例经 CLI 与 API 执行，结果语义一致。**
+> 同一组 pydantic 请求/响应模型（`src/vulnhound/contracts/service_io.py`），api 路由与测试共同消费。无 CLI；工程师、CI、未来 Web 面板全部走这组 API。
 
 ## §1 请求/响应模型
 
@@ -28,15 +28,15 @@ class TraceView(BaseModel):
     agent_traces: list[AgentTraceRow]
 
 class FindingChain(BaseModel):
-    """单漏洞完整取证链：vh trace --finding <fid> 的输出。"""
+    """单漏洞完整取证链：GET /findings/{fid}/trace 的输出。"""
     finding: Finding
     evidence: list[Evidence]
     http_traces: list[HttpTraceRow]
     triage: str | None                      # TriageOutput.reason
 
 class ApprovalView(BaseModel):
-    request: ApprovalRequest                # 展示给工程师
-    # 决策通过 approve(scan_id, ApprovalDecision) 提交
+    request: ApprovalRequest                # GET /scans/{id}/approval 展示
+    # 决策通过 POST /scans/{id}/approve（body: ApprovalDecision）提交
 ```
 
 ## §2 用例签名（service 对外接口）
@@ -58,23 +58,24 @@ class PluginService:   # skill / mcp 安装、信任确认
 class ReportService:   # gen(scan_id, format) → 文件路径
 ```
 
-## §3 错误 → 退出码 / HTTP 映射（两入口同语义）
+## §3 错误 → HTTP 映射
 
-| 领域异常 | CLI 退出码 | HTTP 状态码 |
-|---|---|---|
-| `AuthorizationDenied` | 2 | 403 |
-| `ScanNotFound` | 3 | 404 |
-| `IllegalTransition` | 4 | 409 |
-| `TargetUnreachable` | 5 | 502 |
-| `PluginError` | 6 | 422 |
-| `LLMUnavailable`（已降级则不抛） | — | — |
-| 未捕获 | 1 | 500（带 trace id） |
+| 领域异常 | HTTP 状态码 |
+|---|---|
+| `AuthorizationDenied` | 403 |
+| `ScanNotFound` | 404 |
+| `IllegalTransition` | 409 |
+| `TargetUnreachable` | 502 |
+| `PluginError` | 422 |
+| `LLMUnavailable`（已降级则不抛） | — |
+| 未捕获 | 500（带 trace id） |
 
-## §4 长任务约定
+## §4 长任务与审批约定
 
-- `start_scan` / `retest` 立即返回 `ScanRef`（HTTP 202 / CLI 异步任务句柄），进度轮询 `get_scan`。
-- 状态变更主动推送（SSE/WebSocket）二期；本期轮询即契约。
+- `start_scan` / `retest` 立即返回 `ScanRef`（HTTP 202），进度轮询 `GET /scans/{id}`；SSE 推送二期。
+- **human-in-loop 审批回路（纯 API）**：`GET /scans/{id}/approval` 取审批单 → 人确认 → `POST /scans/{id}/approve` 提交 ApprovalDecision → 授权落库 → scan 继续。CI 模式（`ci: true`）不走此回路，未预授权直接 rejected。
+- CI 预授权：`POST /authorizations` 提前写入授权清单。
 
 ## §5 OpenAPI 与文档同步
 
-FastAPI 自动生成的 OpenAPI schema 即 API 契约的机器可读版；`docs/contracts/04-service-api.md` 与之同步变更（CI 校验 OpenAPI 快照，防漂移）。
+FastAPI 自动生成的 OpenAPI schema 即 API 契约的机器可读版；CI 校验 OpenAPI 快照防漂移（M5 门禁）。

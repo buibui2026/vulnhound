@@ -9,10 +9,10 @@
 
 ## 使用方式
 
-```bash
-vh mcp add nmap-mcp -- npx -y nmap-mcp-server     # 注册时交互确认信任
-vh mcp list                                        # 查看已挂载 server 与其工具
-vh mcp remove nmap-mcp
+```http
+POST /mcps {"name":"nmap-mcp","command":["npx","-y","nmap-mcp-server"]}   # 注册时信任确认
+GET /mcps                                                                 # 已挂载 server 与其工具
+DELETE /mcps/nmap-mcp
 ```
 
 ## 关键设计
@@ -26,7 +26,7 @@ vh mcp remove nmap-mcp
 
 ```mermaid
 flowchart LR
-    user["安全工程师"] -->|"vh mcp add（信任确认）"| registry(["server 注册表<br/>stdio 命令+配置"])
+    user["安全工程师"] -->|"POST /mcps（信任确认）"| registry(["server 注册表<br/>stdio 命令+配置"])
     registry -->|"启动进程"| server(["MCP Server 进程<br/>(外部黑盒·被信任)"])
     server -->|"list_tools"| registry
     registry -->|"工具→Tool 协议适配<br/>权限标注映射"| pool(["tools 工具池"])
