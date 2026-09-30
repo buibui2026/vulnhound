@@ -39,7 +39,7 @@ class BaselineResponse(BaseModel):
     elapsed_ms: float
     body_digest: str                          # sha256 前 16 位
     body_snippet: str                         # 截断到 4KB
-    headers: dict[str, str]                   # 子集（ct/cl/server）
+    headers: dict[str, str] = {}              # 子集（ct/cl/server）
 
 class CandidateFinding(BaseModel):
     """候选：规则命中即产生，允许假阳性。检测器 → 验证器 → triage。"""
@@ -119,11 +119,11 @@ class OutboundRequest(BaseModel):
     initiator: str                            # "detector:sqli-error" / "tool:http_request" / "mcp:nmap"
 
 class DenyReason(str, Enum):
-    unauthorized = "unauthorized"             # 未命中清单
-    expired = "expired"
-    check_not_allowed = "check_not_allowed"   # 检测项不在白名单
-    ci_mode = "ci_mode"                       # CI 模式且未预授权
-    rate_limited = "rate_limited"             # 需等待（附 retry_after_ms）
+    UNAUTHORIZED = "unauthorized"             # 未命中清单
+    EXPIRED = "expired"
+    CHECK_NOT_ALLOWED = "check_not_allowed"   # 检测项不在白名单
+    CI_MODE = "ci_mode"                       # CI 模式且未预授权
+    RATE_LIMITED = "rate_limited"             # 需等待（附 retry_after_ms）
 
 class GuardDecision(BaseModel):
     allowed: bool
@@ -136,9 +136,9 @@ class GuardDecision(BaseModel):
 
 ```python
 class Permission(str, Enum):
-    safe = "safe"                             # 纯读本地
-    network = "network"                       # 出站，经 AuthGuard
-    destructive = "destructive"               # 目标侧写入，需显式授权
+    SAFE = "safe"                             # 纯读本地
+    NETWORK = "network"                       # 出站，经 AuthGuard
+    DESTRUCTIVE = "destructive"               # 目标侧写入，需显式授权
 
 class ToolCtx(BaseModel):
     scan_id: str
@@ -214,7 +214,7 @@ class CheckDef(BaseModel):
     id: str                                   # 唯一；授权清单引用
     name: str
     severity: Severity
-    cwe: str | None
+    cwe: str | None = None
     applies_to: list[Literal["url", "form", "upload", "login", "query_param", "form_field"]]
     payloads: list[str]                       # 模板可参数化
     detector: str                             # 入口点 "detectors.sqli.ErrorBasedDetector"

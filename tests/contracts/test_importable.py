@@ -19,7 +19,7 @@ from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import ScanRow
 from vulnhound.contracts.service_io import StartScanRequest
 from vulnhound.contracts.state import ScanPhase, ScanState
-from vulnhound.contracts.tools import ToolResult
+from vulnhound.contracts.tools import Permission, ToolResult
 from vulnhound.contracts.vulndb import CheckDef
 
 
@@ -92,6 +92,10 @@ def test_authz_record_shape():
 def test_deny_reason_members():
     expected = {"unauthorized", "expired", "check_not_allowed", "ci_mode", "rate_limited"}
     assert {m.value for m in DenyReason} >= expected
+
+
+def test_permission_members():
+    assert {m.value for m in Permission} == {"safe", "network", "destructive"}
 
 
 def test_tool_result_defaults():

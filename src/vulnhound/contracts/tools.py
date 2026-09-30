@@ -7,11 +7,15 @@ from pydantic import BaseModel
 
 
 class Permission(str, Enum):
-    """工具权限等级：network 经 AuthGuard，destructive 需显式授权。"""
+    """工具权限等级：NETWORK 经 AuthGuard，DESTRUCTIVE 需显式授权。
 
-    safe = "safe"  # 纯读本地
-    network = "network"  # 出站，经 AuthGuard
-    destructive = "destructive"  # 目标侧写入，需显式授权
+    成员值与 docs/contracts/01 §4 逐字一致；命名沿用 state.py 的
+    大写成员 + 小写值约定（与 DenyReason 统一）。
+    """
+
+    SAFE = "safe"  # 纯读本地
+    NETWORK = "network"  # 出站，经 AuthGuard
+    DESTRUCTIVE = "destructive"  # 目标侧写入，需显式授权
 
 
 class ToolCtx(BaseModel):
