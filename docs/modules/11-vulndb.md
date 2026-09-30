@@ -43,6 +43,9 @@ flowchart LR
     newyaml["新增 check YAML"] -.->|"热加入（不改代码）"| files
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/01-data-contracts.md §7（CheckDef 全 schema）。
+
 ## 数据契约
 
 - `CheckDef`（pydantic）：id/name/severity/cwe/applies_to/payloads/detector/verifier/remediation/references。

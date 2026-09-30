@@ -36,6 +36,9 @@ flowchart LR
     prompt -->|"y / n"| svc
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/04-service-api.md（CLI 退出码/请求响应模型）。
+
 ## 数据契约
 
 - 输入：argv（typer 解析为 pydantic 请求模型）。

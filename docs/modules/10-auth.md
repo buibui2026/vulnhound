@@ -35,6 +35,9 @@ flowchart TD
     check -->|是| rate(["令牌桶限速<br/>per-target"]) --> trace[("先落 http_trace")] --> send(["放行发包"])
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/02-seam-protocols.md §6（GateKeeper）+ 01（OutboundRequest/GuardDecision/授权域）。
+
 ## 数据契约
 
 - 输入：`OutboundRequest`（目标 URL/check_id/发起者归因）。

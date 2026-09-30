@@ -43,6 +43,9 @@ flowchart LR
     index -->|"skill 全文/引用文件"| agents
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/01-data-contracts.md（SkillMeta/SkillContent）。
+
 ## 数据契约
 
 - SKILL.md：YAML frontmatter（name/description 必填）+ markdown 正文；可选 `scripts/`、`references/` 子目录。

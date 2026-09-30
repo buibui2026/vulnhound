@@ -34,6 +34,9 @@ flowchart LR
     server -->|"结构化结果"| agents
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/02-seam-protocols.md §3（Tool 协议，MCP 工具同协议接入）。
+
 ## 数据契约
 
 - 输入：注册命令行 / agent 工具调用。

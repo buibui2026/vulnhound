@@ -44,6 +44,9 @@ flowchart LR
     skills(["skills 索引"]) -.->|"按需 load_skill"| session
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/02-seam-protocols.md §4（LLMClient）+ 03（四角色 I/O schema）。
+
 ## 数据契约
 
 - 输入：phase 任务包（SiteMap 摘要 / 候选集 / findings）。

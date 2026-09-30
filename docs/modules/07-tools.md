@@ -52,6 +52,9 @@ flowchart LR
     builtin & guard & policy & mcp -->|"ToolResult(结构化)"| agents
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/02-seam-protocols.md §3（Tool 协议）+ 01（ToolResult/ToolCtx）。
+
 ## 数据契约
 
 - 输入：JSON 参数（schema 校验）+ ToolCtx（scan 上下文/会话/发起者——用于 trace 归因）。

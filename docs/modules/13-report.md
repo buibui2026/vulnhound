@@ -30,6 +30,9 @@ flowchart LR
     render --> out[".vh/reports/scan-&lt;id&gt;.md / .html"]
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/01-data-contracts.md（Finding/Evidence）。
+
 ## 数据契约
 
 - 输入：scan_id（从 store 取数）+ ReportContext（叙事段落可选）。

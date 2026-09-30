@@ -36,6 +36,9 @@ flowchart LR
     svc -->|"响应模型"| entry
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/04-service-api.md（用例签名）+ 01（全部传输类型）。
+
 ## 数据契约
 
 - 对上：pydantic 请求/响应模型（CLI、API、测试共用）。

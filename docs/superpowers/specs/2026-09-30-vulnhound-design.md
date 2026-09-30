@@ -63,6 +63,7 @@ flowchart LR
     end
     store[("store · SQLite<br/>D1/D2 + trace 四表")]
     report(["report · Jinja2<br/>MD/HTML 渲染"])
+    contracts[("contracts 契约包<br/>数据类型+Protocol+异常<br/>零依赖·依赖图最底层")]
 
     eng -->|"命令 / HTTP"| cli & api
     cli & api -->|"请求模型"| svc
@@ -76,6 +77,7 @@ flowchart LR
     engine & agents -.->|"落库/取证"| store
     store -->|"findings+证据"| report
     report -->|"报告"| out
+    cli & api & svc & orch & engine & agents & guard & tools & skills & store & report ==>|"import 契约（唯一允许的横向依赖）"| contracts
 ```
 
 > 分层依赖规则与六个接缝见第 4 节；四张系统级 DFD 图见 [docs/diagrams/](../../diagrams/)。
@@ -87,36 +89,47 @@ flowchart LR
 - **状态机**（纯代码，非 LLM）：决定"现在该谁干活"。
 - **AuthGuard**：唯一出站请求出口，引擎与 agent 工具都从它过。
 
-## 4. 模块清单与依赖规则（解耦设计）
+## 4. 模块解耦与接口契约
 
-### 4.1 单向依赖规则（硬约束，CI 可用 import-linter 检查）
+> 完整契约定义见 **[docs/contracts/](../../contracts/README.md)**：解耦架构图（DFD 范式）、全部数据类型字段（[01](../../contracts/01-data-contracts.md)）、六接缝协议签名（[02](../../contracts/02-seam-protocols.md)）、四角色 I/O schema（[03](../../contracts/03-agent-io-schemas.md)）、service/CLI/API 契约（[04](../../contracts/04-service-api.md)）。本节是摘要。
+
+### 4.1 contracts 共享契约包（解耦的机制核心）
+
+`src/vulnhound/contracts/` 是**零依赖的契约层**（pydantic 模型 + `typing.Protocol` + 异常），位于依赖图最底层：
 
 ```
-cli / api(FastAPI) → service → orchestrator → engine / agents → tools → auth → store
-                                ↑ 编排层是唯一同时知道引擎和 agent 的地方
-engine ──✗──> agents（引擎不 import agent；agent 不 import 引擎）
-禁止横向 import；禁止下层 import 上层；依赖图无环。
+允许：任何模块 → contracts（唯一"横向"依赖——它是数据定义，不是加工）
+允许：cli/api → service → orchestrator → engine/agents → tools → auth → store
+禁止：engine ──import──> agents（及反向）   ← 两子系统只经 orchestrator 汇合
+禁止：下层 import 上层；禁止绕过 contracts 自定义跨模块类型；依赖图无环。
+（import-linter 在 CI 强制，违规即红）
 ```
 
-### 4.2 六个稳定接缝（Port-Adapter）
+跨模块**只传契约对象、只调契约协议**。类型生产者拥有定义（如 `Entry/SiteMap` 属 engine 域，`GuardDecision` 属 auth 域），消费者只 import。
 
-| 接缝 | 协议/接口 | 解耦效果 |
+### 4.2 六个稳定接缝（协议签名详见 contracts/02）
+
+| 接缝 | 协议（摘要） | 流动契约类型 |
 |---|---|---|
-| 检测器 | `Detector.detect(entry, baseline, ctx) → list[CandidateFinding]` | 加漏洞=加类+YAML，调度/状态机/报告零改动 |
-| 验证器 | `Verifier.verify(candidate) → confirmed/refuted/inconclusive` | 检测与验证独立演进，可复用 |
-| 工具 | `Tool(name, json_schema, permission, run)` | 内置工具与 MCP 工具同协议，agent 不感知工具来源 |
-| LLM | `LLMClient` 抽象 | runtime 不绑 openai SDK；可 mock、可降级、换协议只动一处 |
-| 存储 | `Store` 接口 | SQLite 实现可换 PG，业务零感知 |
-| HTTP 出口 | AuthGuard 包装的 client | 授权/限速/trace 横切层，业务代码不感知 |
+| 检测器 | `async def detect(entry, baseline, ctx) -> list[CandidateFinding]` | `Entry / BaselineResponse / CandidateFinding` |
+| 验证器 | `async def verify(candidate, ctx) -> Verdict` | `Verdict(confirmed/refuted/inconclusive)` |
+| 工具 | `async def run(args, ctx) -> ToolResult`（name/schema/permission） | `ToolResult / ToolCtx` |
+| LLM | `async def complete(messages, *, tools, …) -> LLMResponse` | `LLMMessage / LLMResponse / Usage` |
+| 存储 | `Store`（create_scan/transition_scan/append_http_trace/…） | `ScanRow / HttpTraceRow / Finding / Evidence` |
+| 出站门卫 | `GateKeeper.check/send`（唯一出站口） | `OutboundRequest / GuardDecision / ApprovalRequest` |
+| 状态机 | `next_state(state, event) -> state`（纯函数迁移表） | `ScanState / ScanEvent / ScanPhase` |
 
-### 4.3 数据契约（模块间只传结构化数据）
+### 4.3 契约测试（接口先行的执行机制）
 
-- 引擎 ↔ agent 只通过 `SiteMap / Entry / CandidateFinding / Finding` 交互；agent 输出强制 JSON schema，引擎代码消费。
-- vulndb YAML（数据）与 detector 类（逻辑）分离；报告/授权展示/调度全从 YAML 派生。
-- 报告数据与 Jinja2 模板分离。
-- 可插拔件：MCP server（挂/摘）、skill（装/卸）、vulndb 条目（加 YAML）、检测器（加类）、agent 角色（加配置）、报告模板（换文件）。全部不动核心代码。
+- 每个接缝一份**共享契约测试套件**（`tests/contracts/`），实现方继承跑通才算实现完成——MVP 七检测器、第三方工具、未来换存储，跑同一套测试。
+- 负向安全契约：未授权零发包、CI 拒绝、先落 trace 再发包、skill 脚本不自动执行。
+- 契约变更 = 破坏性变更：PR 须同时改 contracts 包、契约文档、双方契约测试。
 
-**解耦验收标准**：每个模块能回答"做什么/怎么用/依赖谁"；依赖方向单一无环；拔掉任一可插拔件（LLM、MCP、某检测器）系统仍可运行。
+### 4.4 可插拔件与验收
+
+可插拔件：MCP server（挂/摘）、skill（装/卸）、vulndb 条目（加 YAML）、检测器（加类）、agent 角色（加配置）、报告模板（换文件）——全部只通过契约接入，不动核心代码。
+
+**解耦验收标准（可执行）**：① import-linter 零违规；② 删除 `agents/`、`mcp/`、`skills/` 任一目录，引擎主链路测试仍绿；③ 任意接缝实现在同一份契约测试下可替换；④ 拔掉 LLM/MCP 系统仍出报告（降级）。
 
 ## 5. 扫描状态机（重新设计）
 
@@ -349,16 +362,17 @@ notes: ...
 
 ## 20. 测试策略（四层）
 
-1. **单测**：状态机迁移矩阵、AuthGuard 匹配/拒绝、检测器对 mock 响应的判定、vulndb YAML 加载校验、依赖规则（import-linter）。
-2. **集成**：DVWA 容器端到端（真漏洞真确认）。
-3. **LLM 回归**：LLMClient mock（记录 prompt 快照对比）；agent 判定用 fixture 对拍。
-4. **负向安全测试**：未授权目标发包必须被拒；skill 脚本不可自动执行；CI 模式未授权必须 rejected。
+1. **契约测试**（`tests/contracts/`，接口先行的执行机制）：每个接缝一份共享套件，实现方继承跑通才算实现（详见 [docs/contracts/02](../../contracts/02-seam-protocols.md)）。
+2. **单测**：状态机迁移矩阵（即 `next_state` 纯函数）、AuthGuard 匹配/拒绝、检测器对 mock 响应的判定、vulndb YAML 加载校验、依赖规则（import-linter）。
+3. **集成**：DVWA 容器端到端（真漏洞真确认）。
+4. **LLM 回归**：LLMClient mock（记录 prompt 快照对比）；agent 判定用 fixture 对拍。
+5. **负向安全测试**（契约级）：未授权目标发包必须被拒；skill 脚本不可自动执行；CI 模式未授权必须 rejected。
 
 ## 21. 里程碑（解耦式开发：竖切先行，每期交付可运行系统）
 
 | 里程碑 | 内容 | 验收标准 |
 |---|---|---|
-| **M0 骨架** | pyproject + CLI 骨架 + SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
+| **M0 骨架+契约** | pyproject + **contracts 包（全部数据类型/六接缝协议/异常）+ 契约测试骨架** + CLI 骨架 + SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 契约测试套件可运行（暂无实现也红得有意义）；首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
 | **M1 第一条竖切** | crawler + sensitive-files 检测器 + 状态机 v1 + Markdown 报告 v1 | 对 DVWA 扫出 ≥1 个 finding；全链路 trace 完整；**无 LLM 也完整** |
 | **M2 Agent Runtime** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
 | **M3 检测器全家桶** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |
@@ -378,6 +392,7 @@ notes: ...
 vulnhound/
   pyproject.toml            # uv 管理
   src/vulnhound/
+    contracts/              # 共享契约包（零依赖）：数据类型 + Protocol + 异常
     cli/                    # typer 命令（thin，进程内调 service）
     api/                    # FastAPI 路由 + pydantic schema（vh server）
     service/                # 业务逻辑（CLI 与 FastAPI 共用）
@@ -403,6 +418,7 @@ vulnhound/
 | 位置 | 内容 |
 |---|---|
 | [docs/diagrams/](../../diagrams/) | 四张系统级图：DFD（L0 上下文 + L1 分解）、Scan 状态机、一次扫描完整生命周期、全链路时序 |
+| [docs/contracts/](../../contracts/) | **接口契约**：解耦架构图、跨模块数据类型全字段定义、六接缝协议签名、四角色 I/O schema、service/CLI/API 契约与退出码映射 |
 | [docs/modules/](../../modules/) | 13 个模块文档（cli/api/service/orchestrator/engine/agents/tools/mcp/skills/auth/vulndb/store/report），统一模板：职责边界/接口/模块级 DFD/数据契约/依赖/错误处理/测试要点/关联里程碑 |
 
 ## 24. 非目标（二期范围）

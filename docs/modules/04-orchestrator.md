@@ -34,6 +34,9 @@ flowchart LR
     sm <-->|"phase 推进"| sched
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/02-seam-protocols.md §7（状态机纯函数迁移表）。
+
 ## 数据契约
 
 - 对上（service）：`ScanHandle / ScanState / ScanSnapshot`。

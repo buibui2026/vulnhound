@@ -34,6 +34,9 @@ flowchart LR
     store -->|"领域对象"| auth & orch & engine & agents & svc
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/02-seam-protocols.md §5（Store 协议）+ 01（存储行类型）。
+
 ## 数据契约
 
 - `Store` 接口（async）：各表 CRUD + 三个查询视图（ScanSnapshot / TraceTimeline / FindingChain）。

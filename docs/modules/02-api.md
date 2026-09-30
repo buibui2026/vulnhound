@@ -30,6 +30,9 @@ flowchart LR
     routes -->|"JSON / 报告文件 / 202 scan_id"| ci
 ```
 
+
+> 本模块涉及的完整契约定义见 docs/contracts/04-service-api.md（路由契约/HTTP 映射/OpenAPI 快照）。
+
 ## 数据契约
 
 - 请求/响应模型与 CLI 共用同一组 pydantic 模型（`service.schemas`）—— **CLI 与 API 语义一致是 M5 验收项**。
