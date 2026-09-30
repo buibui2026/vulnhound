@@ -28,8 +28,8 @@ VulnHound 是一个**面向授权目标的 Web 外部站点漏洞扫描系统**�
 
 | # | 决策点 | 结论 |
 |---|--------|------|
-| D1 | 产品形态 | CLI 核心 + 预留 service/API 层（CI 用非交互模式，后期可加 Web 面板） |
-| D2 | 技术栈 | Python（asyncio + httpx + pydantic + SQLite + Jinja2） |
+| D1 | 产品形态 | CLI 核心 + FastAPI 后端：service 层即 FastAPI 应用（CLI 进程内直调 service 函数；同一 service 层挂 FastAPI 路由即 `vh server` API 后端，CI/未来 Web 面板共用） |
+| D2 | 技术栈 | Python（asyncio + httpx + pydantic + FastAPI + uvicorn + SQLite + Jinja2） |
 | D3 | 智能分布 | 混合架构：确定性引擎做检测（快/可复现/便宜），LLM agent 做研判（入口分析/误报过滤/POC 决策/报告叙事） |
 | D4 | LLM 接入 | OpenAI 兼容协议，base_url/api_key/model 全可配；不绑特定厂商 SDK |
 | D5 | 漏洞库 MVP | 注入四件套（SQLi 报错/时间盲注、反射 XSS、命令注入、文件包含）+ 敏感信息泄露 + 文件上传；弱口令/跳转/越权/SSRF 排二期 |
@@ -38,28 +38,47 @@ VulnHound 是一个**面向授权目标的 Web 外部站点漏洞扫描系统**�
 
 ## 3. 架构总览
 
+```mermaid
+flowchart LR
+    eng["安全工程师<br/>外部实体"]
+    target["授权目标站点"]
+    llm["LLM API"]
+    mcp["MCP Server（可选）"]
+    out["报告交付"]
+
+    subgraph L1["入口层（thin，两个薄前端）"]
+        cli(["vh CLI 命令"])
+        api(["FastAPI 后端 · vh server"])
+    end
+    subgraph L2["业务与编排"]
+        svc(["service 业务用例<br/>pydantic 模型共享"])
+        orch(["orchestrator<br/>状态机 + 多目标调度"])
+    end
+    subgraph L3["能力层"]
+        engine(["engine<br/>爬虫/检测器×7/验证器"])
+        agents(["agents<br/>Recon/Attack/Triage/Report"])
+        guard(["auth · AuthGuard<br/>授权清单+限速+trace"])
+        tools(["tools 工具池<br/>内置 + MCP（权限三档）"])
+        skills(["skills<br/>SKILL.md 兼容·可安装"])
+    end
+    store[("store · SQLite<br/>D1/D2 + trace 四表")]
+    report(["report · Jinja2<br/>MD/HTML 渲染"])
+
+    eng -->|"命令 / HTTP"| cli & api
+    cli & api -->|"请求模型"| svc
+    svc -->|"状态操作/编排"| orch
+    orch -->|"phase 指令"| engine & agents
+    engine & agents -->|"出站（唯一出口）"| guard
+    guard -->|"探测/payload/POC（限速）"| target
+    agents -->|"研判/叙事"| llm
+    tools -->|"MCP 工具"| mcp
+    skills -.->|"技能注入"| agents
+    engine & agents -.->|"落库/取证"| store
+    store -->|"findings+证据"| report
+    report -->|"报告"| out
 ```
-┌────────────────────────────────────────────────────────────┐
-│                     CLI 命令层（thin）                       │
-│  vh scan / target / auth / report / skill / mcp / status / trace │
-├────────────────────────────────────────────────────────────┤
-│                  Service 层（未来即 API 层）                  │
-├────────────────────────────────────────────────────────────┤
-│                    Orchestrator 编排层                        │
-│         ScanStateMachine + TargetScheduler（多目标并发）       │
-├────────────────────┬──────────────────┬─────────────────────┤
-│    Scan Engine     │  Agent Runtime   │     授权/权限层        │
-│   （确定性,可复现）   │  （LLM 智能环节）  │   AuthGuard + 审批    │
-│   crawler          │  Recon Agent     │   授权清单（SQLite）    │
-│   detectors × N    │  Attack Agent    │                     │
-│   verifiers × N    │  Triage Agent    │                     │
-│                    │  Report Agent    │                     │
-├────────────────────┴────┬─────────────┴─────────────────────┤
-│  HTTP Client（池+限速+trace） │ 内置工具 │  MCP Client（stdio）  │
-└─────────────────────────┴────────┴──────────────────────────┘
-      Skill System（SKILL.md 兼容格式，可安装/热挂载）
-      存储：SQLite    报告：Jinja2 → Markdown + HTML
-```
+
+> 分层依赖规则与六个接缝见第 4 节；四张系统级 DFD 图见 [docs/diagrams/](../../diagrams/)。
 
 职责边界：
 
@@ -73,7 +92,7 @@ VulnHound 是一个**面向授权目标的 Web 外部站点漏洞扫描系统**�
 ### 4.1 单向依赖规则（硬约束，CI 可用 import-linter 检查）
 
 ```
-cli → service → orchestrator → engine / agents → tools → auth → store
+cli / api(FastAPI) → service → orchestrator → engine / agents → tools → auth → store
                                 ↑ 编排层是唯一同时知道引擎和 agent 的地方
 engine ──✗──> agents（引擎不 import agent；agent 不 import 引擎）
 禁止横向 import；禁止下层 import 上层；依赖图无环。
@@ -101,17 +120,38 @@ engine ──✗──> agents（引擎不 import agent；agent 不 import 引�
 
 ## 5. 扫描状态机（重新设计）
 
-```
-created ──→ awaiting_approval ──┬─→ rejected（终态）
-                                └─→ authorized ──→ running ──→ completed（终态）
-任意运行态 ──pause──→ paused ──resume──→ 回到断点     ├─→ failed（可从断点重试）
-任意运行态 ──cancel──→ cancelled（终态）              │
-                                                       └─（completed 后）→ retesting
-running 内部用 phase 字段细分（不做成顶级状态）：
-  recon → crawl → analyze → detect → verify → triage → report
+```mermaid
+flowchart LR
+    eng["安全工程师<br/>vh CLI / FastAPI"]
+    ci["CI / CD（--ci 模式）"]
+    report_out["报告交付"]
+    rejected_out["rejected 终态<br/>未授权 / fail-closed"]
+    cancelled_out["cancelled 终态"]
+    authlist[("D1 授权清单")]
+    events[("D2 scan_events<br/>迁移轨迹")]
+
+    created(["created<br/>建扫描记录"]) -->|"查 D1 未命中"| awaiting(["awaiting_approval<br/>human-in-loop 卡点"])
+    awaiting -->|"批准 y"| authorized(["authorized<br/>待调度"])
+    awaiting -->|"拒绝 n"| rejected_out
+    ci -.->|"未授权·不交互"| rejected_out
+    authorized -->|"调度启动"| running(["running<br/>phase: recon→…→report"])
+    running -->|"报告产出"| completed(["completed 终态<br/>报告已产出"])
+    completed -->|"vh scan retest"| retesting(["retesting<br/>重放 POC"])
+    retesting -->|"复测完成"| completed
+    running -->|"pause/崩溃"| paused(["paused<br/>断点保存"])
+    paused -->|"resume·回断点"| running
+    running -->|"阶段异常"| failed(["failed<br/>保留上下文"])
+    failed -->|"从断点重试"| running
+    failed -->|"cancel"| cancelled_out
+    completed -->|"报告文件"| report_out
+    awaiting -.->|"读取/写入授权"| authlist
+    created & running & completed -.->|"每次迁移落事件<br/>（时间戳+触发者）"| events
+
+    classDef terminal fill:#fdecea,stroke:#c0392b
+    class completed,rejected_out,cancelled_out terminal
 ```
 
-顶级状态：`created / awaiting_approval / rejected / authorized / running / paused / failed / cancelled / completed / retesting`。
+顶级状态：`created / awaiting_approval / rejected / authorized / running / paused / failed / cancelled / completed / retesting`。running 内部以 `phase` 字段推进：`recon → crawl → analyze → detect → verify → triage → report`（不做成顶级状态）。完整版（含状态说明表）见 [docs/diagrams/state-machine.md](../../diagrams/state-machine.md)。
 
 设计决定与不变量：
 
@@ -323,7 +363,7 @@ notes: ...
 | **M2 Agent Runtime** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
 | **M3 检测器全家桶** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |
 | **M4 MCP + Skill** | MCP stdio client + 工具接入 + skill 安装/加载 + 挂 1 个开源 skill 实测 | 通过 MCP 工具完成一次辅助检测；skill 索引+按需加载生效；拔掉 MCP/skill 系统照常扫 |
-| **M5 收尾** | 多目标并发 + retest + HTML 报告 + CI/CD 全绿 + 文档 | 3 目标并发互不干扰；GitHub Actions 集成测试通过 |
+| **M5 收尾** | 多目标并发 + retest + FastAPI 后端（`vh server`，REST API 覆盖 scan/auth/report/trace）+ HTML 报告 + CI/CD 全绿 + 文档 | 3 目标并发互不干扰；GitHub Actions 集成测试通过；API 与 CLI 完成同一扫描语义一致 |
 
 开发机制：
 
@@ -338,8 +378,9 @@ notes: ...
 vulnhound/
   pyproject.toml            # uv 管理
   src/vulnhound/
-    cli/                    # click/typer 命令（thin）
-    service/                # 业务逻辑（未来 API handler 直接复用）
+    cli/                    # typer 命令（thin，进程内调 service）
+    api/                    # FastAPI 路由 + pydantic schema（vh server）
+    service/                # 业务逻辑（CLI 与 FastAPI 共用）
     orchestrator/           # 状态机 + 调度器
     engine/                 # crawler / detectors / verifiers
     agents/                 # runtime + 四角色定义
@@ -355,10 +396,19 @@ vulnhound/
   .github/workflows/        # ci.yml / integration.yml / release
 ```
 
-## 23. 非目标（二期范围）
+## 23. 文档地图（设计交付物索引）
+
+图表全部为 **Markdown + Mermaid**（GitHub/VS Code 直接渲染），四张系统级图 + 每模块一张模块级 DFD，统一采用 DFD 范式图元（矩形=外部实体，圆角胶囊=加工 P#，圆柱=数据存储 D#，带标签箭头=数据流）：
+
+| 位置 | 内容 |
+|---|---|
+| [docs/diagrams/](../../diagrams/) | 四张系统级图：DFD（L0 上下文 + L1 分解）、Scan 状态机、一次扫描完整生命周期、全链路时序 |
+| [docs/modules/](../../modules/) | 13 个模块文档（cli/api/service/orchestrator/engine/agents/tools/mcp/skills/auth/vulndb/store/report），统一模板：职责边界/接口/模块级 DFD/数据契约/依赖/错误处理/测试要点/关联里程碑 |
+
+## 24. 非目标（二期范围）
 
 - 弱口令/表单暴力破解、Open Redirect、IDOR/越权、SSRF、存储型/DOM XSS 深度验证、浏览器级 XSS 渲染确认（headless）。
-- Web UI 面板、常驻 API server（本期只预留 service 层）。
+- Web UI 面板（FastAPI 后端 M5 已交付，面板本身二期）。
 - MCP SSE/streamable HTTP transport、带审批的 bash 工具。
 - WAF/CDN 指纹库、蜜罐识别专档（triage 阶段先做基础误报过滤）。
 - 分布式扫描节点、非 HTTP 协议（端口/TCP 层）扫描。
