@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from vulnhound.api import errors
 from vulnhound.api.routes_authz import router as authz_router
+from vulnhound.api.routes_findings import router as findings_router
 from vulnhound.api.routes_scans import router as scans_router
 from vulnhound.auth.guard import AuthGuard
 from vulnhound.contracts.errors import VulnhoundError
@@ -64,4 +65,5 @@ def create_app(
 
     app.include_router(scans_router)
     app.include_router(authz_router)
+    app.include_router(findings_router)
     return app
