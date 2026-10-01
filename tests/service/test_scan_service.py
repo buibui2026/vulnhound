@@ -4,7 +4,9 @@ import pytest
 
 from vulnhound.contracts.errors import ScanNotFound
 from vulnhound.contracts.service_io import StartScanRequest
+from vulnhound.orchestrator.executors import ProbeExecutor
 from vulnhound.orchestrator.runner import ScanRunner
+from vulnhound.orchestrator.scheduler import TargetScheduler
 from vulnhound.service.auth_service import AuthService
 from vulnhound.service.scan_service import ScanService
 from vulnhound.store.store import SqliteStore
@@ -35,9 +37,11 @@ async def env(tmp_path):
     real = SqliteStore(tmp_path / "t.db")
     await real.__aenter__()
     guard = GuardStub()
-    runner = ScanRunner(real, guard)
+    scheduler = TargetScheduler(real, ProbeExecutor(guard))
+    runner = ScanRunner(real, guard, scheduler)
     svc = ScanService(real, runner)
     yield svc, real
+    await scheduler.shutdown()
     await real.__aexit__(None, None, None)
 
 

@@ -31,6 +31,16 @@ class PhaseExecutor(Protocol):
     async def execute(self, task: PhaseTask) -> None: ...
 
 
+class _Control:
+    """单 scan 协作控制：pause/cancel 请求标志 + 生效回执事件。"""
+
+    def __init__(self) -> None:
+        self.pause_requested = False
+        self.cancel_requested = False
+        self.paused = asyncio.Event()
+        self.cancelled = asyncio.Event()
+
+
 class TargetScheduler:
     """队列 + semaphore 并发调度；SCHEDULE 在取到槽位后发生（running=真在跑）。"""
 
@@ -39,6 +49,7 @@ class TargetScheduler:
         self._executor = executor
         self._sem = asyncio.Semaphore(max_concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._controls: dict[str, _Control] = {}
 
     # —— 提交 ——
 
@@ -47,9 +58,47 @@ class TargetScheduler:
         running = self._tasks.get(scan_id)
         if running is not None and not running.done():
             return  # 幂等：已在队列/执行中
+        ctrl = _Control()
+        self._controls[scan_id] = ctrl
         task = asyncio.create_task(self._run(scan_id, retest))
         self._tasks[scan_id] = task
-        task.add_done_callback(lambda _: self._tasks.pop(scan_id, None))
+
+        def _cleanup(_: object) -> None:
+            self._tasks.pop(scan_id, None)
+            self._controls.pop(scan_id, None)
+
+        task.add_done_callback(_cleanup)
+
+    # —— 协作控制（在 phase 边界生效）——
+
+    async def request_pause(self, scan_id: str) -> ScanRow:
+        """请求暂停：标志即时置位，当前 phase 跑完的边界生效（断点=下一未完成
+        phase）。scan 不在调度中（如崩溃残留/终态）则直接迁移，非法即抛。"""
+        ctrl, task = self._controls.get(scan_id), self._tasks.get(scan_id)
+        if ctrl is not None and task is not None and not task.done():
+            ctrl.pause_requested = True  # 先置位再等待：首个事件循环节拍内可见
+            await self._await_control(ctrl.paused, task)
+            return await self._store.get_scan(scan_id)
+        return await self._store.transition_scan(
+            scan_id, ScanEvent.PAUSE, trigger="api")
+
+    async def request_cancel(self, scan_id: str) -> ScanRow:
+        """请求取消：标志即时置位，当前 phase 跑完的边界生效，剩余 phase 跳过。"""
+        ctrl, task = self._controls.get(scan_id), self._tasks.get(scan_id)
+        if ctrl is not None and task is not None and not task.done():
+            ctrl.cancel_requested = True
+            await self._await_control(ctrl.cancelled, task)
+            return await self._store.get_scan(scan_id)
+        return await self._store.transition_scan(
+            scan_id, ScanEvent.CANCEL, trigger="api")
+
+    async def _await_control(self, event: asyncio.Event,
+                             task: asyncio.Task[None]) -> None:
+        """等控制生效；scan 先到终态（完成/失败竞态）则立即返回。"""
+        await asyncio.wait(
+            {asyncio.ensure_future(event.wait()), asyncio.ensure_future(
+                asyncio.shield(task))},
+            timeout=30.0, return_when=asyncio.FIRST_COMPLETED)
 
     # —— 生命周期 ——
 
@@ -92,6 +141,13 @@ class TargetScheduler:
                 phase=ScanPhase.RECON)
         phase = row.phase or ScanPhase.RECON
         while phase is not None:
+            ctrl = self._controls.get(scan_id)
+            # retest 期间不兑现 pause/cancel（迁移表不允许，等待方在完成时唤醒）
+            if not retest and ctrl is not None and ctrl.cancel_requested:
+                await self._store.transition_scan(
+                    scan_id, ScanEvent.CANCEL, trigger="scheduler")
+                ctrl.cancelled.set()
+                return
             try:
                 await self._executor.execute(
                     PhaseTask(scan_id=scan_id, target=row.target_id, phase=phase))
@@ -106,6 +162,12 @@ class TargetScheduler:
                     scan_id,
                     ScanEvent.RETEST_DONE if retest else ScanEvent.COMPLETE,
                     trigger="scheduler")
+                return
+            if not retest and ctrl is not None and ctrl.pause_requested:
+                await self._store.transition_scan(
+                    scan_id, ScanEvent.PAUSE, trigger="scheduler",
+                    reason="人工暂停", phase=nxt)
+                ctrl.paused.set()
                 return
             row = await self._store.transition_scan(
                 scan_id, ScanEvent.PHASE_DONE, trigger="scheduler",

@@ -9,11 +9,14 @@ from vulnhound.store.store import SqliteStore
 
 
 async def _runner(tmp_path, handler, ci=False):
+    from vulnhound.orchestrator.executors import ProbeExecutor
+    from vulnhound.orchestrator.scheduler import TargetScheduler
     real = SqliteStore(tmp_path / "t.db")
     await real.__aenter__()
     guard = _Guard(real, handler, ci)
-    runner = ScanRunner(real, guard)
-    return runner, real, guard
+    scheduler = TargetScheduler(real, ProbeExecutor(guard))
+    runner = ScanRunner(real, guard, scheduler)
+    return runner, real, guard, scheduler
 
 
 class _Guard:
@@ -40,7 +43,8 @@ class _Guard:
         await self._http.aclose()
 
 
-async def _close(runner, real, guard):
+async def _close(runner, real, guard, scheduler):
+    await scheduler.shutdown()
     await guard.aclose()
     await real.__aexit__(None, None, None)
 
@@ -50,7 +54,7 @@ def _ok_handler(request):
 
 
 async def test_submit_unauthorized_awaits(tmp_path):
-    runner, real, guard = await _runner(tmp_path, _ok_handler)
+    runner, real, guard, scheduler = await _runner(tmp_path, _ok_handler)
     try:
         row = await runner.submit(StartScanRequest(targets=["http://t/"]))
         assert row.state.value == "awaiting_approval"
@@ -59,17 +63,19 @@ async def test_submit_unauthorized_awaits(tmp_path):
         assert stored.error_ctx, "审批单须暂存（error_ctx JSON）"
         ApprovalRequest.model_validate_json(stored.error_ctx)
     finally:
-        await _close(runner, real, guard)
+        await _close(runner, real, guard, scheduler)
 
 
 async def test_approve_then_probe_completes(tmp_path):
-    runner, real, guard = await _runner(tmp_path, _ok_handler)
+    runner, real, guard, scheduler = await _runner(tmp_path, _ok_handler)
     try:
         row = await runner.submit(StartScanRequest(targets=["http://t/"]))
         decision = ApprovalDecision(
             approved=True, approved_check_ids=["sensitive-files"], ttl_days=30)
         final = await runner.approve(row.id, decision)
-        assert final.state.value == "completed"
+        assert final.state.value == "authorized"  # 后台模型：approve 只到 authorized
+        await scheduler.wait(row.id)
+        assert (await real.get_scan(row.id)).state.value == "completed"
         assert len(guard.sends) == 1
         assert guard.sends[0].initiator == "probe" and guard.sends[0].scan_id == row.id
         snap = await real.get_scan(row.id)
@@ -78,53 +84,57 @@ async def test_approve_then_probe_completes(tmp_path):
         assert any(t.initiator == "probe" for t in tv.http_traces)  # trace 有记录
         assert any(e.to_state.value == "completed" for e in tv.events)
     finally:
-        await _close(runner, real, guard)
+        await _close(runner, real, guard, scheduler)
 
 
 async def test_preauthorized_submit_runs_directly(tmp_path):
     from vulnhound.contracts.authz import AuthorizationRecord
-    runner, real, guard = await _runner(tmp_path, _ok_handler)
+    runner, real, guard, scheduler = await _runner(tmp_path, _ok_handler)
     try:
         await real.save_authorization(AuthorizationRecord(
             target_pattern="http://t/*", allowed_check_ids="all",
             expires_at="2099-01-01T00:00:00", approved_by="api:test"))
         row = await runner.submit(StartScanRequest(targets=["http://t/"]))
-        assert row.state.value == "completed"  # AUTHORIZE 直通
+        assert row.state.value == "authorized"  # AUTHORIZE 直通（执行在后台）
+        await scheduler.wait(row.id)
+        assert (await real.get_scan(row.id)).state.value == "completed"
         assert len(guard.sends) == 1
     finally:
-        await _close(runner, real, guard)
+        await _close(runner, real, guard, scheduler)
 
 
 async def test_ci_submit_rejected(tmp_path):
-    runner, real, guard = await _runner(tmp_path, _ok_handler, ci=True)
+    runner, real, guard, scheduler = await _runner(tmp_path, _ok_handler, ci=True)
     try:
         row = await runner.submit(StartScanRequest(targets=["http://t/"], ci=True))
         assert row.state.value == "rejected"
         assert guard.sends == []
     finally:
-        await _close(runner, real, guard)
+        await _close(runner, real, guard, scheduler)
 
 
 async def test_target_unreachable_fails_with_context(tmp_path):
     def boom(request):
         raise httpx.ConnectError("no route")
 
-    runner, real, guard = await _runner(tmp_path, boom)
+    runner, real, guard, scheduler = await _runner(tmp_path, boom)
     try:
         from vulnhound.contracts.authz import AuthorizationRecord
         await real.save_authorization(AuthorizationRecord(
             target_pattern="http://t/*", allowed_check_ids="all",
             expires_at="2099-01-01T00:00:00", approved_by="api:test"))
         row = await runner.submit(StartScanRequest(targets=["http://t/"]))
+        await scheduler.wait(row.id)
+        row = await real.get_scan(row.id)
         assert row.state.value == "failed"
         snap = await real.get_scan(row.id)
         assert snap.error_ctx and "no route" in snap.error_ctx  # 失败保留上下文
     finally:
-        await _close(runner, real, guard)
+        await _close(runner, real, guard, scheduler)
 
 
 async def test_reject_path_terminal(tmp_path):
-    runner, real, guard = await _runner(tmp_path, _ok_handler)
+    runner, real, guard, scheduler = await _runner(tmp_path, _ok_handler)
     try:
         row = await runner.submit(StartScanRequest(targets=["http://t/"]))
         final = await runner.approve(
@@ -132,4 +142,4 @@ async def test_reject_path_terminal(tmp_path):
         assert final.state.value == "rejected"
         assert guard.sends == []
     finally:
-        await _close(runner, real, guard)
+        await _close(runner, real, guard, scheduler)

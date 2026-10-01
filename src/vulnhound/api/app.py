@@ -13,7 +13,9 @@ from vulnhound.api.routes_authz import router as authz_router
 from vulnhound.api.routes_scans import router as scans_router
 from vulnhound.auth.guard import AuthGuard
 from vulnhound.contracts.errors import VulnhoundError
+from vulnhound.orchestrator.executors import ProbeExecutor
 from vulnhound.orchestrator.runner import ScanRunner
+from vulnhound.orchestrator.scheduler import TargetScheduler
 from vulnhound.service.auth_service import AuthService
 from vulnhound.service.scan_service import ScanService
 from vulnhound.store.store import SqliteStore
@@ -35,12 +37,16 @@ def create_app(
         app.state.http = client
         app.state.owns_http = owns_http
         app.state.keeper = AuthGuard(store, client, ci=ci)
-        app.state.runner = ScanRunner(store, app.state.keeper)
+        scheduler = TargetScheduler(store, ProbeExecutor(app.state.keeper))
+        app.state.scheduler = scheduler
+        app.state.runner = ScanRunner(store, app.state.keeper, scheduler)
         app.state.scan_service = ScanService(store, app.state.runner)
         app.state.auth_service = AuthService(store)
+        await scheduler.recover()  # 上次进程遗留的 running → paused（人工 resume）
         try:
             yield
         finally:
+            await scheduler.shutdown()
             if owns_http:
                 await client.aclose()
             await store.__aexit__(None, None, None)

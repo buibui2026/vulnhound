@@ -1,5 +1,9 @@
 """API 契约测试：审批回路 / 预授权直通 / 错误映射（httpx ASGITransport + lifespan）。"""
 
+import asyncio
+
+import httpx
+
 import httpx
 import pytest
 from asgi_lifespan import LifespanManager
@@ -35,10 +39,11 @@ async def test_m0_flow_via_api(client):
     assert ap.status_code == 200
     assert ap.json()["state"] in {"authorized", "running", "completed"}
 
-    for _ in range(20):
+    for _ in range(50):
         st = (await client.get(f"/scans/{sid}")).json()
         if st["state"] == "completed":
             break
+        await asyncio.sleep(0.02)
     assert st["state"] == "completed"
 
     tr = await client.get(f"/scans/{sid}/trace")
@@ -65,7 +70,14 @@ async def test_preauthorized_direct_complete(client):
         "target_pattern": "http://t/*", "allowed_check_ids": "all",
         "expires_at": "2099-01-01T00:00:00", "approved_by": "api:test"})
     r = await client.post("/scans", json={"targets": ["http://t/"]})
-    assert r.status_code == 202 and r.json()["state"] == "completed"
+    assert r.status_code == 202 and r.json()["state"] == "authorized"  # 后台执行
+    sid = r.json()["scan_id"]
+    for _ in range(50):
+        st = (await client.get(f"/scans/{sid}")).json()
+        if st["state"] == "completed":
+            break
+        await asyncio.sleep(0.02)
+    assert st["state"] == "completed"
 
 
 async def test_list_scans(client):
