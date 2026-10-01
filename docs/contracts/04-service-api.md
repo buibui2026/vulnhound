@@ -44,18 +44,24 @@ class ApprovalView(BaseModel):
 ```python
 class ScanService:
     async def start_scan(req: StartScanRequest) -> ScanRef
+    # 多目标扇出：每 target 一个 scan，返回首个 scan_id；总览走 list_scans/GET /scans
     async def approve(scan_id: str, decision: ApprovalDecision) -> ScanRef
-    async def pause(scan_id: str) -> ScanSnapshot
-    async def resume(scan_id: str) -> ScanSnapshot
-    async def cancel(scan_id: str) -> ScanSnapshot
-    async def retry(scan_id: str) -> ScanSnapshot
-    async def retest(scan_id: str) -> ScanRef
-    async def get_scan(scan_id: str) -> ScanSnapshot
-    async def get_trace(scan_id: str, finding_id: str | None = None) -> TraceView | FindingChain
+    async def pause(scan_id: str) -> ScanSnapshot      # phase 边界生效，断点保留
+    async def resume(scan_id: str) -> ScanSnapshot     # 回 scan.phase 断点
+    async def cancel(scan_id: str) -> ScanSnapshot     # 边界取消，剩余 phase 跳过
+    async def retry(scan_id: str) -> ScanSnapshot      # failed 从断点重跑
+    async def retest(scan_id: str) -> ScanRef          # completed → 复测全 pipeline
+    async def get_scan(scan_id: str) -> ScanSnapshot   # findings_summary + progress 组装
+    async def list_scans(states: list[ScanState] | None = None) -> list[ScanSnapshot]
+    async def get_trace(scan_id: str) -> TraceView
+    async def get_finding_chain(finding_id: str) -> FindingChain  # GET /findings/{fid}/trace
 
-class AuthService:      # list/renew/revoke + 审批单生成
-class PluginService:   # skill / mcp 安装、信任确认
-class ReportService:   # gen(scan_id, format) → 文件路径
+class AuthService:      # list/create/revoke（M0 已交付；renew 随 M5）
+class PluginService:   # skill / mcp 安装、信任确认（待 B 线契约面，M4 汇合）
+class ReportService:   # gen(scan_id, format) → 文件路径（待 C 线 report，M5 汇合）
+
+组装入口：``service.runtime.open_runtime(db_path, *, ci, http)`` —— api 唯一依赖；
+含启动恢复（遗留 running→paused，authorized/retesting 孤儿重新入队）。
 ```
 
 ## §3 错误 → HTTP 映射

@@ -1,7 +1,8 @@
-"""ScanRunner：M0 最小编排——审批回路 + probe 执行（phase=recon）。
+"""ScanRunner：状态操作与审批回路（迁移全经 store.transition_scan，不变量 B）。
 
-迁移只经 store.transition_scan（内部调 next_state，不变量 B）。
-审批单暂存 scans.error_ctx（JSON，M1 迁正式字段——计划裁定）。
+后台任务模型：start/approve 只推进到 authorized 并入队 TargetScheduler，
+进度轮询 ``GET /scans/{id}``；pause/cancel 在 phase 边界协作生效，
+resume/retry 从 scan.phase 断点续跑。
 """
 
 from vulnhound.contracts.authz import (
@@ -10,35 +11,45 @@ from vulnhound.contracts.authz import (
     OutboundRequest,
     Scope,
 )
-from vulnhound.contracts.errors import OutboundError
 from vulnhound.contracts.protocols import GateKeeper, Store
 from vulnhound.contracts.rows import ScanRow
 from vulnhound.contracts.service_io import StartScanRequest
 from vulnhound.contracts.state import ScanEvent, ScanPhase
+from vulnhound.orchestrator.executors import target_root
+from vulnhound.orchestrator.scheduler import TargetScheduler
 
-_PROBE_CHECK_CATALOG = ["sensitive-files"]  # M0 审批单展示的检测项目录
-
-
-def _target_root(target: str) -> str:
-    return target if target.endswith("/") else target + "/"
+_PROBE_CHECK_CATALOG = ["sensitive-files"]  # 审批单展示的检测项目录（vulndb 目录的前身）
 
 
 class ScanRunner:
-    def __init__(self, store: Store, keeper: GateKeeper):
+    def __init__(self, store: Store, keeper: GateKeeper, scheduler: TargetScheduler):
         self._store = store
         self._keeper = keeper
+        self.scheduler = scheduler
 
-    # —— 提交 ——
+    # —— 提交与审批 ——
+
     async def submit(self, req: StartScanRequest) -> ScanRow:
-        target = req.targets[0]  # M0 单目标（多目标调度 M5）
+        """多目标扇出：每 target 一个 scan（GET /scans 即多目标总览）；
+        返回首个为代表（响应契约单 scan_id）。并发上限由调度器统一管。"""
+        first: ScanRow | None = None
+        for target in req.targets:
+            row = await self._submit_one(target, req)
+            if first is None:
+                first = row
+        assert first is not None  # targets 至少 1（契约保证）
+        return first
+
+    async def _submit_one(self, target: str, req: StartScanRequest) -> ScanRow:
         row = await self._store.create_scan(target, requested_checks=req.checks or [])
         decision = await self._keeper.check(OutboundRequest(
-            url=_target_root(target), method="GET", initiator="probe", scan_id=row.id,
+            url=target_root(target), method="GET", initiator="probe", scan_id=row.id,
         ), ci=req.ci or None)
         if decision.allowed:
             row = await self._store.transition_scan(
                 row.id, ScanEvent.AUTHORIZE, trigger="runner", reason="清单内直通")
-            return await self._run(row.id)
+            self.scheduler.submit(row.id)
+            return row
         if decision.deny_reason is not None and decision.deny_reason.value == "ci_mode":
             await self._store.transition_scan(
                 row.id, ScanEvent.SUBMIT, trigger="runner", reason="ci 提交")
@@ -46,7 +57,7 @@ class ScanRunner:
                 row.id, ScanEvent.REJECT, trigger="runner", reason="ci fail-closed")
         # 未命中/过期/检测项未批准 → human-in-loop
         approval = ApprovalRequest(
-            target=_target_root(target), scope=Scope(),
+            target=target_root(target), scope=Scope(),
             requested_check_ids=req.checks or _PROBE_CHECK_CATALOG,
             expires_options=[7, 30, 90],
         )
@@ -54,7 +65,6 @@ class ScanRunner:
         return await self._store.transition_scan(
             row.id, ScanEvent.SUBMIT, trigger="runner", reason="查清单未命中")
 
-    # —— 审批 ——
     async def approve(self, scan_id: str, decision: ApprovalDecision) -> ScanRow:
         approval = await self._store.get_approval_request(scan_id)
         if not decision.approved:
@@ -63,26 +73,31 @@ class ScanRunner:
         await self._keeper.record_approval(decision, approval)
         row = await self._store.transition_scan(
             scan_id, ScanEvent.APPROVE, trigger="api", reason="人工批准")
-        return await self._run(row.id)
+        self.scheduler.submit(row.id)
+        return row
 
-    # —— 执行（probe = recon phase 的最小实现）——
-    async def _run(self, scan_id: str) -> ScanRow:
+    # —— 控制操作（合法性由契约迁移表裁决，非法组合抛 IllegalTransition）——
+
+    async def pause(self, scan_id: str) -> ScanRow:
+        return await self.scheduler.request_pause(scan_id)
+
+    async def resume(self, scan_id: str) -> ScanRow:
         row = await self._store.transition_scan(
-            scan_id, ScanEvent.SCHEDULE, trigger="runner", reason=None,
-            phase=ScanPhase.RECON)
-        target = row.target_id
-        try:
-            await self._keeper.send(OutboundRequest(
-                url=_target_root(target), method="GET",
-                initiator="probe", scan_id=scan_id,
-            ))
-        except OutboundError as e:
-            return await self._store.fail_scan(scan_id, str(e))
-        await self._store.transition_scan(
-            scan_id, ScanEvent.PHASE_DONE, trigger="runner", reason="probe done")
-        return await self._store.transition_scan(
-            scan_id, ScanEvent.COMPLETE, trigger="runner", reason=None)
+            scan_id, ScanEvent.RESUME, trigger="api")
+        self.scheduler.submit(scan_id)  # 从 scan.phase 断点续跑
+        return row
 
     async def cancel(self, scan_id: str) -> ScanRow:
-        return await self._store.transition_scan(
-            scan_id, ScanEvent.CANCEL, trigger="api", reason=None)
+        return await self.scheduler.request_cancel(scan_id)
+
+    async def retry(self, scan_id: str) -> ScanRow:
+        row = await self._store.transition_scan(
+            scan_id, ScanEvent.RETRY, trigger="api")
+        self.scheduler.submit(scan_id)  # 断点 = failed 时保留的 phase
+        return row
+
+    async def retest(self, scan_id: str) -> ScanRow:
+        row = await self._store.transition_scan(
+            scan_id, ScanEvent.RETEST, trigger="api", phase=ScanPhase.RECON)
+        self.scheduler.submit(scan_id, retest=True)  # 复测重跑全 pipeline
+        return row

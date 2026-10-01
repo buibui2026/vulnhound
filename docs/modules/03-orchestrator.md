@@ -17,8 +17,11 @@ class ScanStateMachine:
     def transition(self, scan_id, event: ScanEvent) -> ScanState  # 非法迁移抛 IllegalTransition
 
 class TargetScheduler:
-    async def submit(self, scan: ScanRef) -> None   # 入队，semaphore 并发=3 可配
-    async def run(self) -> None                     # 事件循环：取 scan → 逐 phase 推进
+    def submit(self, scan_id: str, *, retest: bool = False) -> None  # 入队即后台任务
+    async def wait(self, scan_id: str) -> None      # 等该 scan 本轮调度结束（测试/关停用）
+    async def recover(self) -> list[str]            # 重启恢复：running→paused；孤儿重新入队
+    async def shutdown(self) -> None                # 取消在跑（下次启动 recover 接管）
+    # 并发 = asyncio.Semaphore（默认 3 可配）；phase 推进经 PhaseExecutor 接缝
 ```
 
 ## 模块 DFD
