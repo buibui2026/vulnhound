@@ -17,6 +17,7 @@ const loading = ref(true)
 const newUrl = ref('')
 const probeResult = ref('')
 const probing = ref(false)
+const scanning = ref('')
 
 const CONNECTION: Record<string, { cls: string; text: string }> = {
   connected: { cls: 'green', text: '可达' },
@@ -76,8 +77,21 @@ function toAuthorize(url: string): void {
   router.push({ path: '/targets/authorize', query: { url } })
 }
 
-function toScanNew(t: TargetView): void {
-  router.push({ path: '/scans/new', query: { target: t.url } })
+async function toScanNew(t: TargetView): Promise<void> {
+  scanning.value = t.url
+  try {
+    const ref = await api.post<{ scan_id: string; state: string }>('/scans', {
+      targets: [t.url],
+      checks: null,
+      ci: false,
+      max_concurrency: 3,
+    })
+    await router.push(`/scans/${ref.scan_id}`)
+  } catch (e) {
+    alert(`发起失败：${e instanceof Error ? e.message : e}`)
+  } finally {
+    scanning.value = ''
+  }
 }
 
 async function revoke(a: AuthzView): Promise<void> {
@@ -143,7 +157,10 @@ onMounted(load)
             <td class="cell-sub">{{ authFor(t.url) ? checkSummary(authFor(t.url)!) : '—' }}</td>
             <td>{{ fmtDate(t.expires_at) }}</td>
             <td class="row-actions">
-              <button v-if="t.auth_status === 'authorized'" class="btn btn-secondary btn-sm" @click="toScanNew(t)">发起扫描</button>
+              <button v-if="t.auth_status === 'authorized'" class="btn btn-primary btn-sm"
+                :disabled="scanning === t.url" @click="toScanNew(t)">
+              {{ scanning === t.url ? '发起中…' : '发起扫描' }}
+            </button>
               <button v-else class="btn btn-secondary btn-sm" @click="toAuthorize(t.url)">{{ t.auth_status === 'unauthorized' ? '配置授权' : '续期' }}</button>
               <button v-if="authFor(t.url)" class="btn btn-danger btn-sm" @click="revoke(authFor(t.url)!)">撤销</button>
             </td>
