@@ -369,7 +369,7 @@ notes: ...
 | **M2 Agent Runtime ✅（2026-10-01 合入 f9aef40）** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
 | **M3 检测器全家桶 ✅（2026-10-01 合入 ff5538c，DVWA low 7/7 confirmed）** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |
 | **M4 MCP + Skill ✅（2026-10-01 合入 0731573，真机 9/9 绿）** | MCP stdio client + 工具接入 + skill 安装/加载 + 挂 1 个开源 skill 实测 | 通过 MCP 工具完成一次辅助检测；skill 索引+按需加载生效；拔掉 MCP/skill 系统照常扫 |
-| **M5 收尾** | 多目标并发 + retest + API 全量路由（skills/mcps/trace/report）+ OpenAPI 快照门禁 + HTML 报告 + CI/CD 全绿 + 文档 | 3 目标并发互不干扰；GitHub Actions 集成测试通过；OpenAPI 契约快照零漂移 |
+| **M5 收尾 ✅（2026-10-01，feature/m5-finishing 六绿终验）** | 多目标并发 + retest + API 全量路由（skills/mcps/trace/report）+ OpenAPI 快照门禁 + HTML 报告 + CI/CD 全绿 + 文档 | 4 目标并发真机互不干扰（隔离+重叠窗实测）；GitHub Actions 三流水线（ci/integration/release）就位；OpenAPI 契约快照零漂移；终验六绿：单测 420 passed/17 skipped · make check 5 契约 KEPT · markers 0 冲突标记 · replay 0 冲突 · 契约指纹 1 passed · VH_LAB=1 集成 17 passed |
 
 开发机制：
 

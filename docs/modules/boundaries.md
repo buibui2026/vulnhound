@@ -124,10 +124,11 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 | **M2** | `feature/m2-agents`（已并归删除） | `.worktrees/m2-agents`（已清） | 4da05e2 | ✅ 合入 main（f9aef40） |
 | **M3** | `feature/m3-detectors` | `.worktrees/m3-detectors` | 4da05e2 | ✅ 合入 main（ff5538c，登录态 7/7 confirmed） |
 | **M4** | `feature/m4-plugins` | `.worktrees/m4-plugins` | 4da05e2 | ✅ 合入 main（0731573，真机 9/9 绿） |
+| **M5** | `feature/m5-finishing` | 主工作树 | 5f1b464 | ✅ 达成（2026-10-01 六绿终验，待合入 main） |
 
 > 已删除线分支的完整历史保存在 main 的 merge 提交里（`git log --merges` 可查）。
-> 汇合②（M5）：三线全合后开 `feature/m5-finishing`——多目标并发实测、retest、HTML 报告、
-> OpenAPI 快照门禁、CI/CD 全绿、文档收口。
+> 汇合②（M5）✅ 2026-10-01 达成（`feature/m5-finishing`，终验六绿）：多目标并发真机实测、
+> retest、HTML 报告、OpenAPI 快照门禁、CI/CD 三流水线（ci/integration/release）、文档收口。
 
 ---
 
