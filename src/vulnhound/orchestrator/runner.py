@@ -34,7 +34,7 @@ class ScanRunner:
         row = await self._store.create_scan(target, requested_checks=req.checks or [])
         decision = await self._keeper.check(OutboundRequest(
             url=_target_root(target), method="GET", initiator="probe", scan_id=row.id,
-        ))
+        ), ci=req.ci or None)
         if decision.allowed:
             row = await self._store.transition_scan(
                 row.id, ScanEvent.AUTHORIZE, trigger="runner", reason="清单内直通")

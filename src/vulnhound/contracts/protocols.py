@@ -153,7 +153,8 @@ class Store(Protocol):
 class GateKeeper(Protocol):
     """全系统唯一出站口。实现 = auth.AuthGuard。"""
 
-    async def check(self, req: OutboundRequest) -> GuardDecision: ...
+    async def check(self, req: OutboundRequest, *, ci: bool | None = None) -> GuardDecision: ...
+    # ci 覆盖请求级 CI 模式（None=用构造默认）
 
     async def send(
         self,

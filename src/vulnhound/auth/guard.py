@@ -54,11 +54,13 @@ class AuthGuard:
         self._buckets: dict[str, TokenBucket] = {}
 
     # —— 判定（不发包不落 trace）——
-    async def check(self, req: OutboundRequest) -> GuardDecision:
+    async def check(
+        self, req: OutboundRequest, *, ci: bool | None = None
+    ) -> GuardDecision:
         records = await self._store.match_authorizations(req.url)
         m = self._matcher.match(
             records, req.url, check_id=req.check_id,
-            now=datetime.now(UTC), ci=self._ci,
+            now=datetime.now(UTC), ci=self._ci if ci is None else ci,
         )
         return GuardDecision(allowed=m.allowed, deny_reason=m.deny)
 
