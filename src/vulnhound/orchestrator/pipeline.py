@@ -34,7 +34,7 @@ from vulnhound.contracts.agent_io import (
     TriageOutput,
     TriageTask,
 )
-from vulnhound.contracts.authz import OutboundRequest
+from vulnhound.contracts.authz import DenyReason, OutboundRequest
 from vulnhound.contracts.engine import BaselineResponse, SessionInfo, SiteMap
 from vulnhound.contracts.protocols import (
     Detector,
@@ -50,6 +50,7 @@ from vulnhound.contracts.state import ScanPhase
 from vulnhound.contracts.vulndb import CheckDef
 from vulnhound.engine.baseline import fetch_baseline
 from vulnhound.engine.crawler import CrawlConfig, Crawler
+from vulnhound.engine.login import ConfigLoginExecutor, LoginConfig
 from vulnhound.orchestrator.scheduler import PhaseTask
 
 ReportHook = Callable[[str, Mapping[str, str] | None], Awaitable[Path]]
@@ -119,6 +120,7 @@ class ScanPipelineExecutor:
         crawl_config: CrawlConfig | None = None,
         llm: LLMClient | None = None,
         roles: dict[str, RoleDef] | None = None,
+        login: LoginConfig | None = None,
     ):
         self._keeper = keeper
         self._store = store
@@ -129,6 +131,16 @@ class ScanPipelineExecutor:
         self._candidates: dict[str, list] = {}
         self._llm = llm
         self._roles = roles if roles is not None else load_roles()
+        self._login = login
+        if login is not None:
+            # 登录态爬取必须避开会话杀伤链接（DVWA 的 logout.php 一击致命）
+            exclude = self._crawl_config.exclude_paths
+            if "logout" not in exclude:
+                self._crawl_config = CrawlConfig(
+                    max_depth=self._crawl_config.max_depth,
+                    max_pages=self._crawl_config.max_pages,
+                    exclude_paths=(*exclude, "logout"),
+                )
         self._skills_index, self._skill_loader, self._skill_tool = (
             default_skill_mounts())
         self._recon: dict[str, ReconOutput] = {}
@@ -139,8 +151,13 @@ class ScanPipelineExecutor:
         if task.phase is ScanPhase.RECON:
             await self._keeper.send(OutboundRequest(
                 url=root, method="GET", initiator="probe", scan_id=task.scan_id))
+            if self._login is not None:
+                session = await ConfigLoginExecutor(self._keeper).establish(
+                    root, self._login, scan_id=task.scan_id)
+                if session is not None:
+                    self._sessions[task.scan_id] = session
         elif task.phase is ScanPhase.CRAWL:
-            crawler = Crawler(self._keeper.send, config=self._crawl_config)
+            crawler = Crawler(self._send_for(task.scan_id), config=self._crawl_config)
             self._sitemaps[task.scan_id] = await crawler.crawl(
                 root, scan_id=task.scan_id)
         elif task.phase is ScanPhase.ANALYZE:
@@ -191,6 +208,13 @@ class ScanPipelineExecutor:
 
         return _send
 
+    def _ctx_for(self, scan_id: str, check: CheckDef) -> EngineCtx:
+        return EngineCtx(
+            scan_id=scan_id, check=check,
+            send=self._send_for(scan_id),
+            session=self._sessions.get(scan_id),
+        )
+
     async def _submit_triage(self, finding_id: str, verdict: str,
                              reason: str) -> None:
         """triage 落库唯一入口（agent 工具与编排循环共用）。"""
@@ -212,7 +236,8 @@ class ScanPipelineExecutor:
         if not isinstance(out, ReconOutput):
             return
         self._recon[task.scan_id] = out
-        if out.login_plan is not None:
+        if (out.login_plan is not None
+                and task.scan_id not in self._sessions):
             info = await self._execute_login(out.login_plan, task)
             if info is not None:
                 self._sessions[task.scan_id] = info
@@ -243,7 +268,7 @@ class ScanPipelineExecutor:
     async def _sitemap_for(self, task: PhaseTask) -> SiteMap | None:
         sitemap = self._sitemaps.get(task.scan_id)
         if sitemap is None:
-            crawler = Crawler(self._keeper.send, config=self._crawl_config)
+            crawler = Crawler(self._send_for(task.scan_id), config=self._crawl_config)
             sitemap = await crawler.crawl(
                 task.target if task.target.endswith("/") else task.target + "/",
                 scan_id=task.scan_id,
@@ -268,7 +293,9 @@ class ScanPipelineExecutor:
             decision = await self._keeper.check(OutboundRequest(
                 url=root, method="GET", check_id=check.id,
                 initiator="scheduler", scan_id=task.scan_id))
-            if decision.allowed:
+            # 限速是节奏不是授权：RATE_LIMITED 只说明此刻桶空——
+            # send() 内部会按桶等待。误当未授权会静默丢弃检测项（M3 踩坑点）。
+            if decision.allowed or decision.deny_reason is DenyReason.RATE_LIMITED:
                 allowed.append(check)
         return allowed
 
@@ -281,9 +308,10 @@ class ScanPipelineExecutor:
         candidates: list = []
         for check in await self._authorized_checks(task):
             detector = self._registry.make_detector(check.id)
-            ctx = EngineCtx(scan_id=task.scan_id, check=check, send=send)
+            ctx = self._ctx_for(task.scan_id, check)
             for entry in sitemap.entries:
-                if entry.id in skip:
+                if entry.id in skip or entry.entry_type == "login":
+                    # login=会话自举口，不当攻击面（注入会扰乱会话，M3）
                     continue
                 if not _applies(check.applies_to, entry):
                     continue
@@ -296,7 +324,7 @@ class ScanPipelineExecutor:
                                         f"{cand.trigger_request.url}" if cand.trigger_request else "",
                         response_snippet="",
                         poc_steps=[cand.matched_signal],
-                        http_trace_ids=[],
+                        http_trace_ids=cand.trace_ids,
                     ))
                     await self._store.upsert_finding(Finding(
                         id=cand.id, scan_id=task.scan_id, check_id=check.id,
@@ -312,7 +340,7 @@ class ScanPipelineExecutor:
         for cand in candidates:
             check = self._registry.get(cand.check_id)
             verifier = self._registry.make_verifier(cand.check_id)
-            ctx = EngineCtx(scan_id=task.scan_id, check=check, send=send)
+            ctx = self._ctx_for(task.scan_id, check)
             verdict = await verifier.verify(cand, ctx)
             status = cast(FindingStatus, {"confirmed": "verified",
                                           "refuted": "false_positive"}.get(

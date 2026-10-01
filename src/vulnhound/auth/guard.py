@@ -37,7 +37,15 @@ def _origin(url: str) -> str:
 
 
 class AuthGuard:
-    """实现 GateKeeper 协议。store 只经协议方法访问（依赖倒置）。"""
+    """实现 GateKeeper 协议。store 只经协议方法访问（依赖倒置）。
+
+    接管的 http client 必须为本守卫独占（唯一出站口语义）。httpx 的
+    client 级 cookie jar 会把每个响应的 Set-Cookie 自动回发后续请求——
+    共享 client 下即跨 scan/目标串扰（且与显式 SessionInfo 注入互相
+    打架：probe 拿到的 cookie 会让登录页不再下发新会话）。send() 每次
+    出站前清空 jar 隔离之；响应 Set-Cookie 只经 BaselineResponse.
+    set_cookies 显式暴露。
+    """
 
     def __init__(
         self,
@@ -117,10 +125,11 @@ class AuthGuard:
             finding_id=None, ts=datetime.now(UTC),
         ))
         try:
+            self._http.cookies.clear()  # jar 隔离：本轮出站不带历史 Set-Cookie（见类 docstring）
             resp = await self._http.request(
                 req.method, req.url,
-                headers=(session.headers if session else None),
-                cookies=(session.cookies if session else None),
+                headers=self._merged_headers(req, session),
+                content=req.body,
                 timeout=timeout,
             )
         except httpx.HTTPError as e:
@@ -141,7 +150,30 @@ class AuthGuard:
             body_digest=hashlib.sha256(body.encode()).hexdigest()[:16],
             body_snippet=body[:_BODY_SNIPPET_LIMIT],
             headers=subset,
+            trace_id=trace_id,
+            set_cookies=dict(resp.cookies),
         )
+
+    @staticmethod
+    def _merged_headers(
+        req: OutboundRequest, session: SessionInfo | None
+    ) -> dict[str, str]:
+        """会话 cookie/头 ← 请求级头 ← content_type：后写者优先（不重复设 Cookie）。
+
+        会话 cookie 走头而不走 httpx 的 per-request cookies 参数——
+        该参数已弃用且语义含糊（共享 client 下持久化行为不可预期）。
+        """
+        headers: dict[str, str] = dict(session.headers) if session else {}
+        if session and session.cookies:
+            headers.setdefault(
+                "Cookie", "; ".join(f"{k}={v}" for k, v in session.cookies.items())
+            )
+        headers.update(req.headers)
+        if req.content_type and not any(
+            k.lower() == "content-type" for k in headers
+        ):
+            headers["Content-Type"] = req.content_type
+        return headers
 
     # —— 审批（M0：记录写入；审批单展示在 service/api 层）——
     async def request_approval(self, req: ApprovalRequest) -> ApprovalRequest:

@@ -123,6 +123,8 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 | M1 汇合 | `feature/m1-integration`（已并归删除） | 主工作树 | aa41310 | ✅ 合入 main（4da05e2） |
 | **M2** | `feature/m2-agents`（已并归删除） | `.worktrees/m2-agents`（已清） | 4da05e2 | ✅ 合入 main（f9aef40） |
 | **M3** | `feature/m3-detectors` | `.worktrees/m3-detectors` | 4da05e2 | ⬜ 待开工 |
+| **M2** | `feature/m2-agents` | `.worktrees/m2-agents` | 4da05e2 | ⬜ 待开工 |
+| **M3** | `feature/m3-detectors` | `.worktrees/m3-detectors` | 4da05e2 | ✅ 完成（7/7 confirmed，待合入） |
 | **M4** | `feature/m4-plugins` | `.worktrees/m4-plugins` | 4da05e2 | ⬜ 待开工 |
 
 > 已删除线分支的完整历史保存在 main 的 merge 提交里（`git log --merges` 可查）。

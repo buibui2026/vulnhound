@@ -28,11 +28,17 @@ AddEntry = Callable[[str, str, "list[Param]", str, str], None]
 class CrawlConfig:
     max_depth: int = 3
     max_pages: int = 200
+    exclude_paths: tuple[str, ...] = ()  # 路径子串命中即不爬（logout 等会话杀伤链接）
 
 
 def _normalize(url: str) -> str:
     parts = urlsplit(url)
     return urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
+
+
+def _excluded(url: str, exclude_paths: tuple[str, ...]) -> bool:
+    path = urlsplit(url).path.lower()
+    return any(seg in path for seg in exclude_paths)
 
 
 def _same_origin(url: str, origin: str) -> bool:
@@ -91,7 +97,8 @@ class Crawler:
                 location = resp.headers.get("location")
                 if location:
                     nxt = _normalize(urljoin(url, location))
-                    if _same_origin(nxt, origin) and nxt not in visited:
+                    if (_same_origin(nxt, origin) and nxt not in visited
+                            and not _excluded(nxt, self._cfg.exclude_paths)):
                         visited.add(nxt)
                         queue.append((nxt, depth))  # 重定向不消耗深度预算
                 continue
@@ -166,6 +173,8 @@ class Crawler:
             if not _same_origin(link, origin):
                 stats["external_skipped"] += 1  # 外域只记不爬（授权边界）
                 continue
+            if _excluded(link, self._cfg.exclude_paths):
+                continue  # 会话杀伤链接（logout 等）：登录态爬取的存活前提
             pairs = parse_qsl(urlsplit(link).query, keep_blank_values=True)
             if pairs:  # 带参链接才是可测入口（entry_type=url）
                 add_entry(

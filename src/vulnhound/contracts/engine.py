@@ -50,6 +50,9 @@ class BaselineResponse(BaseModel):
     body_digest: str  # sha256 前 16 位
     body_snippet: str  # 截断到 4KB
     headers: dict[str, str] = {}  # 子集（ct/cl/server）
+    # —— M3 兼容新增（默认值=兼容变更 §8）——
+    trace_id: str | None = None  # 门卫落库的 http_trace 行 id（evidence 取证链直连）
+    set_cookies: dict[str, str] = {}  # 响应 Set-Cookie 解析（登录会话建立用）
 
 
 class CandidateFinding(BaseModel):
@@ -64,6 +67,8 @@ class CandidateFinding(BaseModel):
     # —— A 线兼容新增（默认 None）：验证器重放/取证所需的触发上下文 ——
     trigger_request: OutboundRequest | None = None  # 命中时的出站请求原样快照
     matched_param: str | None = None  # 命中参数名（差异验证变体注入用）
+    # —— M3 兼容新增：触发请求对应的 http_trace 行（evidence.http_trace_ids 直连）——
+    trace_ids: list[str] = []
 
 
 class Verdict(BaseModel):

@@ -35,7 +35,7 @@ class CommandInjectionDetector(BaseDetector):
                     syntax = template.split()[0][:8]  # ";echo" / "|echo" / "`echo…"
                     findings.append(self.candidate(
                         ctx, entry, param=param.name, payload=payload, request=req,
-                        signal=f"canary 执行回显（{syntax} 语法）", confidence="high",
+                        signal=f"canary 执行回显（{syntax} 语法）", confidence="high", resp=resp,
                     ))
                     break
         return findings

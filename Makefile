@@ -2,7 +2,8 @@
 
 lab-up:
 	docker compose -f lab/docker-compose.yml up -d
-	@until curl -sf http://localhost:8080/login.php >/dev/null; do sleep 1; done; echo "DVWA ready"
+	@until curl -sf http://localhost:8080/login.php >/dev/null; do sleep 1; done
+	@bash lab/init-db.sh && echo "DVWA ready"
 
 lab-down:
 	docker compose -f lab/docker-compose.yml down
