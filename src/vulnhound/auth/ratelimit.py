@@ -28,3 +28,11 @@ class TokenBucket:
             await asyncio.sleep(wait)
             waited_ms = int(wait * 1000)
             return waited_ms
+
+    def retry_after_ms(self) -> int:
+        """非阻塞探测：立即取一个令牌需等待的毫秒数（0=桶里有令牌）。"""
+        now = time.monotonic()
+        tokens = min(self.capacity, self._tokens + (now - self._last) * self.rate)
+        if tokens >= 1:
+            return 0
+        return int((1 - tokens) / self.rate * 1000)

@@ -18,6 +18,7 @@ from vulnhound.contracts.authz import (
     ApprovalDecision,
     ApprovalRequest,
     AuthorizationRecord,
+    DenyReason,
     GuardDecision,
     OutboundRequest,
     Scope,
@@ -53,16 +54,39 @@ class AuthGuard:
         self._matcher = AuthorizationMatcher()
         self._buckets: dict[str, TokenBucket] = {}
 
+    async def _match(self, url: str) -> list[AuthorizationRecord]:
+        """清单读取失败视为空清单（fail-closed：读不到 = 无授权）。"""
+        try:
+            return await self._store.match_authorizations(url)
+        except Exception:  # noqa: BLE001 -- 任何读取故障都必须收敛为"未授权"
+            return []
+
+    def _bucket_for(self, url: str, scope: Scope) -> TokenBucket:
+        return self._buckets.setdefault(
+            _origin(url), TokenBucket(rate=scope.max_rate or self._default_rate)
+        )
+
     # —— 判定（不发包不落 trace）——
     async def check(
         self, req: OutboundRequest, *, ci: bool | None = None
     ) -> GuardDecision:
-        records = await self._store.match_authorizations(req.url)
+        records = await self._match(req.url)
         m = self._matcher.match(
             records, req.url, check_id=req.check_id,
             now=datetime.now(UTC), ci=self._ci if ci is None else ci,
         )
-        return GuardDecision(allowed=m.allowed, deny_reason=m.deny)
+        if not m.allowed:
+            return GuardDecision(allowed=False, deny_reason=m.deny)
+        scope = m.record.scope if m.record else Scope()
+        bucket = self._bucket_for(req.url, scope)
+        wait_ms = bucket.retry_after_ms()
+        if wait_ms > 0:  # 授权已过但需限速等待：报告等待时长，由调用方决策
+            return GuardDecision(
+                allowed=False,
+                deny_reason=DenyReason.RATE_LIMITED,
+                retry_after_ms=wait_ms,
+            )
+        return GuardDecision(allowed=True)
 
     # —— 唯一出站口 ——
     async def send(
@@ -72,7 +96,7 @@ class AuthGuard:
         session: SessionInfo | None = None,
         timeout: float = 30.0,
     ) -> BaselineResponse:
-        records = await self._store.match_authorizations(req.url)
+        records = await self._match(req.url)
         m = self._matcher.match(
             records, req.url, check_id=req.check_id,
             now=datetime.now(UTC), ci=self._ci,
@@ -82,9 +106,7 @@ class AuthGuard:
             raise AuthorizationDenied(m.deny.value)
 
         scope: Scope = m.record.scope if m.record else Scope()
-        bucket = self._buckets.setdefault(
-            _origin(req.url), TokenBucket(rate=scope.max_rate or self._default_rate)
-        )
+        bucket = self._bucket_for(req.url, scope)
         await bucket.acquire()
 
         # 先落 trace（不变量 D：无 http_trace 记录的请求不允许发出）

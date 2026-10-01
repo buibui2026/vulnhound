@@ -4,9 +4,13 @@
 泄漏的 aiosqlite 连接线程会跨事件循环死锁（已踩坑）。
 """
 
+import tempfile
+from pathlib import Path
+
 import httpx
 import pytest
 
+from tests.contracts.bases import GateHarness, GateKeeperContractTest
 from vulnhound.auth.guard import AuthGuard
 from vulnhound.contracts.authz import AuthorizationRecord, OutboundRequest
 from vulnhound.contracts.errors import AuthorizationDenied
@@ -171,3 +175,138 @@ async def test_send_goes_through_token_bucket(tmp_path):
         assert calls, "send 必须经令牌桶"
     finally:
         await env.close()
+
+
+class FailingListStore(SpyStore):
+    """清单读取必然失败的 store（模拟库损坏/IO 故障）。"""
+
+    async def match_authorizations(self, url):
+        raise RuntimeError("simulated store failure")
+
+
+async def test_store_read_failure_is_fail_closed(tmp_path):
+    """清单读取失败按未授权处理：绝不放行、绝不把异常漏给调用方（09-auth 错误处理）。"""
+    sent: list[str] = []
+
+    def handler(request):
+        sent.append("packet")
+        return httpx.Response(200)
+
+    real = SqliteStore(tmp_path / "t.db")
+    await real.__aenter__()
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    guard = AuthGuard(FailingListStore(real), http)
+    try:
+        with pytest.raises(AuthorizationDenied) as ei:
+            await guard.send(OutboundRequest(
+                url="http://t/", method="GET", initiator="probe"))
+        assert ei.value.reason == "unauthorized"
+        assert sent == []
+        d = await guard.check(OutboundRequest(
+            url="http://t/", method="GET", initiator="probe"))
+        assert d.allowed is False  # check 同样 fail-closed，不抛 RuntimeError
+    finally:
+        await http.aclose()
+        await real.__aexit__(None, None, None)
+
+
+async def test_check_reports_rate_limited_with_retry_after(tmp_path):
+    """授权通过但令牌耗尽：check 不等待，返回 RATE_LIMITED + retry_after_ms。"""
+    from vulnhound.contracts.authz import DenyReason, Scope
+
+    env = await _env(tmp_path, lambda r: httpx.Response(200))
+    try:
+        await env.real.save_authorization(AuthorizationRecord(
+            target_pattern="http://t/*", allowed_check_ids="all",
+            scope=Scope(max_rate=1),  # 容量 1：发一包即耗尽
+            expires_at="2099-01-01T00:00:00", approved_by="api:test",
+        ))
+        first = await env.guard.check(OutboundRequest(
+            url="http://t/", method="GET", initiator="probe"))
+        assert first.allowed is True and first.deny_reason is None
+        await env.guard.send(OutboundRequest(
+            url="http://t/", method="GET", initiator="probe"))  # 耗尽令牌
+        second = await env.guard.check(OutboundRequest(
+            url="http://t/", method="GET", initiator="probe"))
+        assert second.allowed is False
+        assert second.deny_reason is DenyReason.RATE_LIMITED
+        assert second.retry_after_ms is not None and second.retry_after_ms > 0
+    finally:
+        await env.close()
+
+
+async def test_rate_limit_does_not_block_other_targets(tmp_path):
+    """A 目标令牌耗尽需等待时，B 目标请求立即放行（等待异步化、per-target 隔离）。"""
+    import time as _time
+
+    from vulnhound.contracts.authz import Scope
+
+    env = await _env(tmp_path, lambda r: httpx.Response(200))
+    try:
+        for host in ("a", "b"):
+            await env.real.save_authorization(AuthorizationRecord(
+                target_pattern=f"http://{host}/*", allowed_check_ids="all",
+                scope=Scope(max_rate=1),
+                expires_at="2099-01-01T00:00:00", approved_by="api:test",
+            ))
+        await env.guard.send(OutboundRequest(
+            url="http://a/1", method="GET", initiator="probe"))  # A 桶空
+        start = _time.monotonic()
+        await env.guard.send(OutboundRequest(
+            url="http://b/1", method="GET", initiator="probe"))  # B 不等 A
+        assert _time.monotonic() - start < 0.5
+    finally:
+        await env.close()
+
+
+class TestAuthGuardContract(GateKeeperContractTest):
+    """§6 出站门卫共享契约：AuthGuard 实现注册。"""
+
+    def setup_method(self):
+        self._tmpdirs: list[tempfile.TemporaryDirectory[str]] = []
+        self._http: httpx.AsyncClient | None = None
+
+    def teardown_method(self):
+        for td in self._tmpdirs:
+            td.cleanup()
+        self._tmpdirs.clear()
+
+    async def make_harness(self, *, ci: bool = False) -> GateHarness:
+        td = tempfile.TemporaryDirectory()
+        self._tmpdirs.append(td)
+        real = SqliteStore(Path(td.name) / "contract.db")
+        await real.__aenter__()
+        packets: list[str] = []
+        events: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            packets.append(request.url.path)
+            events.append("packet")
+            return httpx.Response(200, text="ok")
+
+        http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        self._http = http
+        spy = EventSpyStore(real, events)
+        gate = AuthGuard(spy, http, ci=ci)
+        return GateHarness(gate=gate, store=real, packets=packets, events=events)
+
+    async def close_harness(self, h: GateHarness) -> None:
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
+        await h.store.__aexit__(None, None, None)  # type: ignore[attr-defined]
+        for td in self._tmpdirs:
+            td.cleanup()
+        self._tmpdirs.clear()
+
+
+class EventSpyStore(SpyStore):
+    """把 trace 落库并入跨层顺序记录（events 与 packet 同列表）。"""
+
+    def __init__(self, real: SqliteStore, events: list[str]):
+        super().__init__(real)
+        self._events = events
+
+    async def append_http_trace(self, row):
+        self._events.append("trace")
+        return await self.real.append_http_trace(row)
