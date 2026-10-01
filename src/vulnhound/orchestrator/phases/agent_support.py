@@ -12,6 +12,10 @@ from vulnhound.contracts.engine import SiteMap
 from vulnhound.orchestrator.phases.base import HandlerDeps
 from vulnhound.orchestrator.scan_context import ScanContext
 
+# 进程级缓存契约（有意为之，钉住）：一进程一 wiring——技能挂载与内置角色
+# 均进程级懒加载一次，同进程多个 runtime/executor 共享同一份（等价旧管线
+# 构造期单例语义）。覆盖路径：roles 经 deps 注入逐 wiring 生效，缺席回落
+# 才触达 _DEFAULT_ROLES；故多 runtime 并存时注入 roles 即可隔离，勿改缓存粒度。
 _MOUNTS: tuple[str, Any, Any] | None = None
 _DEFAULT_ROLES: dict[str, RoleDef] | None = None
 

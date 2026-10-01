@@ -41,16 +41,19 @@ def test_discover_recon_hooks_collects_session_registration():
 
 
 def test_discover_rejects_duplicate_phase(monkeypatch):
-    """两系注册文件撞 phase = 装配错误，启动即拒（不静默遮蔽）。"""
+    """两系注册文件撞 phase = 装配错误，启动即拒（不静默遮蔽）；
+    报错带撞方注册模块名（定位到领地文件）。"""
     import vulnhound.orchestrator.phases.registry as reg
 
     fake = [
-        types.SimpleNamespace(HANDLERS=[(ScanPhase.RECON, "x.A"),
-                                        (ScanPhase.CRAWL, "x.B")]),
-        types.SimpleNamespace(HANDLERS=[(ScanPhase.CRAWL, "x.C")]),
+        types.SimpleNamespace(
+            __name__="fake_engine", HANDLERS=[(ScanPhase.RECON, "x.A"),
+                                              (ScanPhase.CRAWL, "x.B")]),
+        types.SimpleNamespace(
+            __name__="fake_agents", HANDLERS=[(ScanPhase.CRAWL, "x.C")]),
     ]
     monkeypatch.setattr(reg, "_load_registration_modules", lambda: fake)
-    with pytest.raises(PluginError):
+    with pytest.raises(PluginError, match=r"CRAWL.*fake_agents"):
         reg.discover_specs()
 
 

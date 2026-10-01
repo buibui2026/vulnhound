@@ -79,3 +79,9 @@ service/
 （7/7 handler 经 registry 目录发现构造，pipeline 不 import 任何具体 handler）；runtime.py →
 89 行纯组合 + 三 wiring 领地；`make replay` 三特性并行重演 **0 冲突**（注册制的物理证明）；
 417 单测 + 15 真机集成全绿，行为等价（digest/cookies 双轨钉子测试全程在役直至收编）。
+
+## 项目完成态（2026-10-01 收口注记）
+
+- **M0–M5 全里程碑达成**：M5 收尾交付多目标并发真机隔离（4 目标重叠窗实测）、retest、API 全路由、OpenAPI 快照门禁、HTML 报告与 CI/CD 三流水线（ci/integration/release）。
+- **终验六绿基线**：单测 420 passed/17 skipped；make check（ruff+pyright+lint-imports，5 契约 KEPT）；make markers（0 冲突标记）；make replay（三特性并行 0 冲突，BASE=feature/m5-finishing）；契约指纹 1 passed；VH_LAB=1 DVWA 真机集成 17 passed。
+- **教义全周期自洽**：M0 冻结契约 → M1–M4 四线并行两次汇合（零手术式融合）→ M5 收口六绿——本文档的方法论即本项目的实际施工方式。

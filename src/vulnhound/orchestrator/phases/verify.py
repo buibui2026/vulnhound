@@ -1,7 +1,8 @@
 """VERIFY：候选重放验证 → finding 状态机推进 + verdict 证据 ：v1。engine 系领地。
 
 `_verify()` 逐行搬移（仅机械替换）：confirmed→verified / refuted→false_positive /
-inconclusive→candidate；verdict.note 落 `{evidence_id}:v1` 证据行。
+inconclusive→candidate；verdict.note 落 `{cand.id}:v1` 证据行（外键同指 finding，
+detect/verify 两行证据在 get_finding_chain(finding.id) 同链取回）。
 候选集读 ctx.candidates（scan 级缓存；断点恢复后失配即空轮跳过）。"""
 from typing import Literal, cast
 
@@ -39,9 +40,10 @@ class VerifyHandler:
                 status=status,
             ))
             if verdict.note:
+                # 外键同 detect：指向 finding；:v1 证据自身键为 {cand.id}:v1
                 await ctx.store.save_evidence(
-                    f"{cand.evidence_id}:v1", Evidence(
-                        id=f"{cand.evidence_id}:v1",
+                    cand.id, Evidence(
+                        id=f"{cand.id}:v1",
                         request_snippet="",
                         response_snippet=verdict.note,
                         poc_steps=[f"verdict={verdict.result}"],

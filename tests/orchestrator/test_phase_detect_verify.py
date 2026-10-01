@@ -44,10 +44,8 @@ class AllowKeeper:
 
 class EvidenceSpyStore:
     """evidence 落库侧观察（ProbeSpyStore 同模式）：记录 save_evidence 实参。
-
-    管线以 cand.evidence_id 作为 save_evidence 首参（现行落库约定），
-    get_finding_chain(finding.id) 读不回——故断言走写入侧实参而非读视图。
-    """
+    键约定：首参=外键 Finding.id，ev.id=证据自身 id（读侧链路由
+    test_evidence_chain.py 钉死，此处断言写入侧精确实参）。"""
 
     def __init__(self, real: SqliteStore) -> None:
         self.real = real
@@ -159,9 +157,9 @@ async def test_detect_skips_login_and_persists(tmp_path):
         assert (f.status, f.check_id, f.severity, f.cwe) == (
             "candidate", "xss-reflected", "high", "CWE-79")
 
-        # trace 直连：evidence.http_trace_ids 原样取候选 trace_ids（非重放推断）
+        # trace 直连：外键=cand.id（Finding.id），http_trace_ids 原样取候选 trace_ids
         assert [(fid, ev.http_trace_ids) for fid, ev in store.saved] == [
-            (f"{scan_id}:ev1", [f"{scan_id}:tr1", f"{scan_id}:tr2"])]
+            (f"{scan_id}:f1", [f"{scan_id}:tr1", f"{scan_id}:tr2"])]
         ev = store.saved[0][1]
         assert ev.request_snippet == "POST http://t/form"
         assert ev.poc_steps == ["echo"]
@@ -222,9 +220,10 @@ async def test_verify_maps_verdict_status(tmp_path, result, expected):
         f = (await store.get_findings(scan_id))[0]
         assert f.status == expected
         assert (f.severity, f.cwe) == ("high", "CWE-79")
-        # verdict 证据 ：v1 —— note 原文进 response_snippet，poc 记录判定
+        # verdict 证据 ：v1 —— 外键同指 finding，自身键 {cand.id}:v1；
+        # note 原文进 response_snippet，poc 记录判定
         assert [(fid, ev.id) for fid, ev in store.saved] == [
-            (f"{scan_id}:ev1:v1", f"{scan_id}:ev1:v1")]
+            (f"{scan_id}:f1", f"{scan_id}:f1:v1")]
         ev = store.saved[0][1]
         assert ev.response_snippet == "时间盲注重放 2/2 命中"
         assert ev.poc_steps == [f"verdict={result}"]

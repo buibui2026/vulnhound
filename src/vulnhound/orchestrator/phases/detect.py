@@ -53,7 +53,9 @@ class DetectHandler:
                 baseline = await fetch_baseline(
                     entry, send, scan_id=task.scan_id)
                 for cand in await detector.detect(entry, baseline, engine_ctx):
-                    await ctx.store.save_evidence(cand.evidence_id, Evidence(
+                    # 首参是 evidence.finding_id 外键 → 指向 Finding(=cand.id)；
+                    # 证据自身 id 保留 evidence_id（get_finding_chain 按外键取链）
+                    await ctx.store.save_evidence(cand.id, Evidence(
                         id=cand.evidence_id,
                         request_snippet=f"{cand.trigger_request.method} "
                                         f"{cand.trigger_request.url}" if cand.trigger_request else "",

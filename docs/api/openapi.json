@@ -1,0 +1,1698 @@
+{
+  "components": {
+    "schemas": {
+      "AgentTraceRow": {
+        "description": "agent_traces 表行：agent 执行摘要（digest 压缩原文）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "messages_digest": {
+            "title": "Messages Digest",
+            "type": "string"
+          },
+          "output_digest": {
+            "title": "Output Digest",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scan_id",
+          "role",
+          "messages_digest",
+          "tool_calls",
+          "tokens_in",
+          "tokens_out",
+          "output_digest",
+          "ts"
+        ],
+        "title": "AgentTraceRow",
+        "type": "object"
+      },
+      "ApprovalDecision": {
+        "description": "工程师决策：可以只批部分检测项。",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "approved_check_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved Check Ids",
+            "type": "array"
+          },
+          "ttl_days": {
+            "default": 30,
+            "title": "Ttl Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approved",
+          "approved_check_ids"
+        ],
+        "title": "ApprovalDecision",
+        "type": "object"
+      },
+      "ApprovalRequest": {
+        "description": "AuthGuard → API → 工程师 的审批单（GET /scans/{id}/approval）。",
+        "properties": {
+          "expires_options": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Expires Options",
+            "type": "array"
+          },
+          "requested_check_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requested Check Ids",
+            "type": "array"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "scope",
+          "requested_check_ids",
+          "expires_options"
+        ],
+        "title": "ApprovalRequest",
+        "type": "object"
+      },
+      "ApprovalView": {
+        "description": "GET /scans/{id}/approval 展示；决策经 POST /scans/{id}/approve 提交。",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/ApprovalRequest"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "ApprovalView",
+        "type": "object"
+      },
+      "AuthorizationRecord": {
+        "description": "授权清单条目：target_pattern 命中即生效，过期即失效。",
+        "properties": {
+          "allowed_check_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "const": "all",
+                "type": "string"
+              }
+            ],
+            "title": "Allowed Check Ids"
+          },
+          "approved_by": {
+            "title": "Approved By",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "default": {
+              "exclude_paths": [],
+              "max_rate": 5
+            }
+          },
+          "target_pattern": {
+            "title": "Target Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_pattern",
+          "allowed_check_ids",
+          "expires_at",
+          "approved_by"
+        ],
+        "title": "AuthorizationRecord",
+        "type": "object"
+      },
+      "Evidence": {
+        "description": "单条取证：请求/响应片段 + 复现步骤 + http_trace 锚点。",
+        "properties": {
+          "http_trace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Http Trace Ids",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "poc_steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Poc Steps",
+            "type": "array"
+          },
+          "request_snippet": {
+            "title": "Request Snippet",
+            "type": "string"
+          },
+          "response_snippet": {
+            "title": "Response Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_snippet",
+          "response_snippet",
+          "poc_steps",
+          "http_trace_ids"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "Finding": {
+        "description": "finding 的全生命周期状态机：candidate →(verify)→ verified →(triage)→ 终态。",
+        "properties": {
+          "check_id": {
+            "title": "Check Id",
+            "type": "string"
+          },
+          "cwe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cwe"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "evidence_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "verified",
+              "confirmed",
+              "false_positive",
+              "needs_review"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "triage_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage Reason"
+          }
+        },
+        "required": [
+          "id",
+          "scan_id",
+          "check_id",
+          "entry_id",
+          "severity",
+          "status"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "FindingChain": {
+        "description": "单漏洞完整取证链：GET /findings/{fid}/trace 的输出。",
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "http_traces": {
+            "items": {
+              "$ref": "#/components/schemas/HttpTraceRow"
+            },
+            "title": "Http Traces",
+            "type": "array"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage"
+          }
+        },
+        "required": [
+          "finding",
+          "evidence",
+          "http_traces",
+          "triage"
+        ],
+        "title": "FindingChain",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HttpTraceRow": {
+        "description": "http_trace 表行：完整取证链的锚点。",
+        "properties": {
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "initiator": {
+            "title": "Initiator",
+            "type": "string"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scan_id",
+          "method",
+          "url",
+          "status",
+          "latency_ms",
+          "initiator",
+          "finding_id",
+          "ts"
+        ],
+        "title": "HttpTraceRow",
+        "type": "object"
+      },
+      "InstallSkillRequest": {
+        "description": "POST /skills：从本地路径或 git URL 安装技能目录。",
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "InstallSkillRequest",
+        "type": "object"
+      },
+      "MountMcpRequest": {
+        "description": "POST /mcps：挂载 stdio MCP server。trusted=显式信任确认（缺省拒）。",
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Command",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "trusted": {
+            "default": false,
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "command"
+        ],
+        "title": "MountMcpRequest",
+        "type": "object"
+      },
+      "ScanEventRow": {
+        "description": "scan_events 表行：每次状态迁移的审计记录。",
+        "properties": {
+          "from_state": {
+            "$ref": "#/components/schemas/ScanState"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "to_state": {
+            "$ref": "#/components/schemas/ScanState"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scan_id",
+          "from_state",
+          "to_state",
+          "phase",
+          "trigger",
+          "reason",
+          "ts"
+        ],
+        "title": "ScanEventRow",
+        "type": "object"
+      },
+      "ScanPhase": {
+        "description": "running 内的执行阶段，顺序推进（断点恢复的粒度）。",
+        "enum": [
+          "recon",
+          "crawl",
+          "analyze",
+          "detect",
+          "verify",
+          "triage",
+          "report"
+        ],
+        "title": "ScanPhase",
+        "type": "string"
+      },
+      "ScanRef": {
+        "description": "start_scan/retest 的立即返回（HTTP 202）。",
+        "properties": {
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScanState"
+          }
+        },
+        "required": [
+          "scan_id",
+          "state"
+        ],
+        "title": "ScanRef",
+        "type": "object"
+      },
+      "ScanSnapshot": {
+        "description": "进度轮询（GET /scans/{id}）的响应体。",
+        "properties": {
+          "findings_summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Findings Summary",
+            "type": "object"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Progress",
+            "type": "object"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScanState"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scan_id",
+          "target",
+          "state",
+          "phase",
+          "findings_summary",
+          "progress"
+        ],
+        "title": "ScanSnapshot",
+        "type": "object"
+      },
+      "ScanState": {
+        "description": "扫描顶级状态（少而硬：加环节只加 phase，不改状态机）。",
+        "enum": [
+          "created",
+          "awaiting_approval",
+          "rejected",
+          "authorized",
+          "running",
+          "paused",
+          "failed",
+          "cancelled",
+          "completed",
+          "retesting"
+        ],
+        "title": "ScanState",
+        "type": "string"
+      },
+      "Scope": {
+        "description": "授权范围：排除路径与 per-target 限速。",
+        "properties": {
+          "exclude_paths": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Paths",
+            "type": "array"
+          },
+          "max_rate": {
+            "default": 5,
+            "title": "Max Rate",
+            "type": "integer"
+          }
+        },
+        "title": "Scope",
+        "type": "object"
+      },
+      "SkillMeta": {
+        "description": "技能索引项：运行时仅注入 name + description（防上下文爆炸）。",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "SkillMeta",
+        "type": "object"
+      },
+      "StartScanRequest": {
+        "description": "创建扫描：checks=None 表示授权清单全量；ci 模式未预授权直接拒。",
+        "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
+          },
+          "ci": {
+            "default": false,
+            "title": "Ci",
+            "type": "boolean"
+          },
+          "max_concurrency": {
+            "default": 3,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "StartScanRequest",
+        "type": "object"
+      },
+      "TraceView": {
+        "description": "GET /scans/{id}/trace 的输出：三类 trace 并列。",
+        "properties": {
+          "agent_traces": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTraceRow"
+            },
+            "title": "Agent Traces",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ScanEventRow"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "http_traces": {
+            "items": {
+              "$ref": "#/components/schemas/HttpTraceRow"
+            },
+            "title": "Http Traces",
+            "type": "array"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scan_id",
+          "events",
+          "http_traces",
+          "agent_traces"
+        ],
+        "title": "TraceView",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "vulnhound",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/authorizations": {
+      "get": {
+        "operationId": "list__authorizations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuthorizationRecord"
+                  },
+                  "title": "Response List  Authorizations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List ",
+        "tags": [
+          "authorizations"
+        ]
+      },
+      "post": {
+        "operationId": "create_authorizations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizationRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Create Authorizations Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create",
+        "tags": [
+          "authorizations"
+        ]
+      }
+    },
+    "/authorizations/{target_pattern}": {
+      "delete": {
+        "operationId": "revoke_authorizations__target_pattern__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target_pattern",
+            "required": true,
+            "schema": {
+              "title": "Target Pattern",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Revoke Authorizations  Target Pattern  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke",
+        "tags": [
+          "authorizations"
+        ]
+      }
+    },
+    "/findings/{finding_id}/trace": {
+      "get": {
+        "operationId": "finding_chain_findings__finding_id__trace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingChain"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finding Chain",
+        "tags": [
+          "findings"
+        ]
+      }
+    },
+    "/mcps": {
+      "get": {
+        "operationId": "list_mcps_mcps_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Mcps Mcps Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Mcps",
+        "tags": [
+          "plugins"
+        ]
+      },
+      "post": {
+        "operationId": "mount_mcp_mcps_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MountMcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Mount Mcp Mcps Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mount Mcp",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/mcps/{name}": {
+      "delete": {
+        "operationId": "unmount_mcp_mcps__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Unmount Mcp Mcps  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unmount Mcp",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/scans": {
+      "get": {
+        "operationId": "list_scans_scans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScanSnapshot"
+                  },
+                  "title": "Response List Scans Scans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scans",
+        "tags": [
+          "scans"
+        ]
+      },
+      "post": {
+        "operationId": "start_scan_scans_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanRef"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Scan",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}": {
+      "get": {
+        "operationId": "get_scan_scans__scan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Scan",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/approval": {
+      "get": {
+        "operationId": "get_approval_scans__scan_id__approval_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Approval",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/approve": {
+      "post": {
+        "operationId": "approve_scans__scan_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanRef"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/cancel": {
+      "post": {
+        "operationId": "cancel_scans__scan_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/pause": {
+      "post": {
+        "operationId": "pause_scans__scan_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/report": {
+      "get": {
+        "operationId": "get_report_scans__scan_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "md",
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Report",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/resume": {
+      "post": {
+        "operationId": "resume_scans__scan_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/retest": {
+      "post": {
+        "operationId": "retest_scans__scan_id__retest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanRef"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retest",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/retry": {
+      "post": {
+        "operationId": "retry_scans__scan_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/trace": {
+      "get": {
+        "operationId": "get_trace_scans__scan_id__trace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Trace",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/skills": {
+      "get": {
+        "operationId": "list_skills_skills_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillMeta"
+                  },
+                  "title": "Response List Skills Skills Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Skills",
+        "tags": [
+          "plugins"
+        ]
+      },
+      "post": {
+        "operationId": "install_skill_skills_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Install Skill Skills Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Skill",
+        "tags": [
+          "plugins"
+        ]
+      }
+    },
+    "/skills/{name}": {
+      "delete": {
+        "operationId": "uninstall_skill_skills__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Uninstall Skill Skills  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uninstall Skill",
+        "tags": [
+          "plugins"
+        ]
+      }
+    }
+  }
+}

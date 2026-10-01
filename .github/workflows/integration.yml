@@ -1,0 +1,41 @@
+# 真机集成：DVWA service 容器 + VH_LAB=1 全量集成测试。
+# 远端镜像本地：make lab-up && VH_LAB=1 uv run pytest tests/integration -v
+# 注意：不设 VH_LAB_USER/VH_LAB_PASS——凭据属 host 级配置，一旦设置会使全部扫描
+# 走登录态（M0/M1/M5 匿名竖切因请求量×限速远超其轮询预算而超时）；
+# 需要登录态的测试（M3）自带默认凭据。
+name: integration
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  dvwa:
+    runs-on: ubuntu-latest
+    services:
+      dvwa:
+        image: vulnerables/web-dvwa:latest
+        ports:
+          - 8080:80
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖（uv sync，含 dev 组）
+        run: uv sync
+
+      - name: 等待 DVWA 就绪并幂等初始化数据库
+        run: |
+          until curl -sf http://localhost:8080/login.php >/dev/null; do
+            echo "等待 DVWA 起来…"; sleep 2
+          done
+          VH_LAB_USER=admin VH_LAB_PASS=password bash lab/init-db.sh
+
+      - name: 集成测试（VH_LAB=1 全量）
+        env:
+          VH_LAB: "1"
+        run: uv run pytest tests/integration -v

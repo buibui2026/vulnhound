@@ -3,24 +3,44 @@ from typing import Protocol, runtime_checkable
 
 from vulnhound.contracts.authz import DenyReason, OutboundRequest
 from vulnhound.contracts.engine import SiteMap
-from vulnhound.contracts.protocols import GateKeeper, LLMClient, Store
+from vulnhound.contracts.protocols import (
+    Detector,
+    GateKeeper,
+    LLMClient,
+    Store,
+    Verifier,
+)
 from vulnhound.contracts.state import ScanPhase
+from vulnhound.contracts.vulndb import CheckDef
 from vulnhound.orchestrator.scan_context import ScanContext
 from vulnhound.orchestrator.scheduler import PhaseTask
 
 _PHASE_ARGS = {"query_param": "query", "form_field": "form"}
 
 
+class RegistryLike(Protocol):
+    """vulndb 注册表的结构化视图（避免 orchestrator→vulndb 静态依赖）。
+
+    旧 pipeline 同名协议回迁（四方法签名原样）；ScanContext 经 TYPE_CHECKING
+    引用（base 运行期反向依赖 scan_context，不得成环）。"""
+
+    def checks(self) -> list[CheckDef]: ...
+    def get(self, check_id: str) -> CheckDef: ...
+    def make_detector(self, check_id: str) -> Detector: ...
+    def make_verifier(self, check_id: str) -> Verifier: ...
+
+
 class HandlerDeps:
     """构造期依赖（装配层注入；handler 不得自行创建）。"""
 
-    def __init__(self, *, store: Store, keeper: GateKeeper, registry,
+    def __init__(self, *, store: Store, keeper: GateKeeper,
+                 registry: RegistryLike,
                  llm: LLMClient | None = None, roles: dict | None = None,
                  report_hook=None, aux_probe=None, crawl_config=None,
                  login=None):
         self.store = store
         self.keeper = keeper
-        self.registry = registry
+        self.registry: RegistryLike = registry
         self.llm = llm
         self.roles = roles
         self.report_hook = report_hook
