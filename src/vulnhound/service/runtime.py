@@ -1,13 +1,16 @@
 """运行时组装（composition root）：api 只 import service，接线全部在这层。
 
 持有 store/http/调度器/runner/services 的生命周期；start()=恢复，aclose()=关停。
+登录凭据只经 env（VH_LAB_USER/VH_LAB_PASS）——只进内存 LoginConfig，不落库。
 """
 
+import os
 from pathlib import Path
 
 import httpx
 
 from vulnhound.auth.guard import AuthGuard
+from vulnhound.engine.login import LoginConfig
 from vulnhound.orchestrator.pipeline import ScanPipelineExecutor
 from vulnhound.orchestrator.runner import ScanRunner
 from vulnhound.orchestrator.scheduler import TargetScheduler
@@ -17,6 +20,15 @@ from vulnhound.service.report_service import ReportService
 from vulnhound.service.scan_service import ScanService
 from vulnhound.store.store import SqliteStore
 from vulnhound.vulndb import CheckRegistry
+
+
+def _login_from_env() -> LoginConfig | None:
+    """两个凭据 env 都在才启用登录态扫描；缺席 = 匿名（M1 行为不变）。"""
+    user = os.environ.get("VH_LAB_USER")
+    password = os.environ.get("VH_LAB_PASS")
+    if user and password:
+        return LoginConfig(username=user, password=password)
+    return None
 
 
 class ScanRuntime:
@@ -34,7 +46,7 @@ class ScanRuntime:
             store, {c.id: c for c in self.registry.checks()}, reports_dir)
         executor = ScanPipelineExecutor(
             keeper, store, self.registry,
-            report_hook=self._generate_report,
+            report_hook=self._generate_report, login=_login_from_env(),
         )
         self.scheduler = TargetScheduler(store, executor, max_concurrency)
         self.runner = ScanRunner(

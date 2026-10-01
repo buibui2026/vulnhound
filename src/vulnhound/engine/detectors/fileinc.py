@@ -49,7 +49,7 @@ class FileInclusionDetector(BaseDetector):
                 if hit and not match_fingerprint(baseline.body_snippet, fps):
                     findings.append(self.candidate(
                         ctx, entry, param=param.name, payload=payload, request=req,
-                        signal=f"{hit} 内容特征命中（穿越读取）", confidence="high",
+                        signal=f"{hit} 内容特征命中（穿越读取）", confidence="high", resp=resp,
                     ))
                     break
         return findings

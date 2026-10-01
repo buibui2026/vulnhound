@@ -32,8 +32,12 @@ class BaseDetector:
         request: OutboundRequest,
         signal: str,
         confidence: Confidence,
+        resp: BaselineResponse | None = None,
     ) -> CandidateFinding:
-        """确定性候选：id/evidence_id 只由 (entry, check, param, payload) 决定。"""
+        """确定性候选：id/evidence_id 只由 (entry, check, param, payload) 决定。
+
+        resp 提供触发请求的 http_trace 行 id（evidence 取证链直连，M3）。
+        """
         cid = f"{entry.id}:{self.check_id}:{param or '-'}:{digest8(payload)}"
         return CandidateFinding(
             id=cid,
@@ -44,6 +48,7 @@ class BaseDetector:
             confidence=confidence,
             trigger_request=request,
             matched_param=param,
+            trace_ids=[resp.trace_id] if resp and resp.trace_id else [],
         )
 
     async def fire(self, ctx: EngineCtx, req: OutboundRequest) -> BaselineResponse | None:

@@ -35,7 +35,7 @@ class FileUploadDetector(BaseDetector):
             if filename in resp.body_snippet:
                 findings.append(self.candidate(
                     ctx, entry, param=file_param.name, payload=filename, request=req,
-                    signal=f"上传响应回显 {filename}", confidence="medium",
+                    signal=f"上传响应回显 {filename}", confidence="medium", resp=resp,
                 ))
                 break
         return findings

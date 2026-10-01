@@ -48,6 +48,6 @@ class SensitiveFilesDetector(BaseDetector):
             if resp.status == 200 and fp[1].search(resp.body_snippet):
                 findings.append(self.candidate(
                     ctx, entry, param=None, payload=path, request=req,
-                    signal=f"200 + {path} 指纹命中（{fp[0]}）", confidence="high",
+                    signal=f"200 + {path} 指纹命中（{fp[0]}）", confidence="high", resp=resp,
                 ))
         return findings

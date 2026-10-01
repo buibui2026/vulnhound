@@ -51,7 +51,7 @@ class ErrorBasedDetector(BaseDetector):
                 if hit is not None:
                     findings.append(self.candidate(
                         ctx, entry, param=param.name, payload=payload, request=req,
-                        signal=f"{hit[0]} 报错正则命中: {hit[1][:60]}", confidence="high",
+                        signal=f"{hit[0]} 报错正则命中: {hit[1][:60]}", confidence="high", resp=resp,
                     ))
                     break  # 同参数命中即止（低影响：少发请求）
         return findings
@@ -79,7 +79,7 @@ class TimeBasedDetector(BaseDetector):
                         ctx, entry, param=param.name, payload=payload, request=req,
                         signal=(f"延时 {resp.elapsed_ms / 1000:.1f}s"
                                 f"（基线 {baseline.elapsed_ms / 1000:.1f}s，Δ{delta_s:.1f}s）"),
-                        confidence="medium",
+                        confidence="medium", resp=resp,
                     ))
                     break
         return findings

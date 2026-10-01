@@ -114,3 +114,20 @@ async def test_fragment_and_js_links_ignored():
     await Crawler(s).crawl(ROOT)
     assert not any("#" in u for u in s.urls())
     assert not any("javascript" in u for u in s.urls())
+
+
+async def test_exclude_paths_skips_session_killing_links():
+    """exclude_paths：logout 等会话杀伤链接不爬（登录态存活的 M3 前提）。"""
+    s = _default_send()
+    s.on("/logout.php", resp(body="<html>bye</html>"))
+    await Crawler(s, config=CrawlConfig(exclude_paths=("logout",))).crawl(ROOT)
+    assert "http://t/logout.php" not in s.urls()  # 既不入队也不产入口
+
+
+async def test_exclude_paths_applies_to_redirect_targets():
+    """302 目标命中排除串也不跟随（重定向杀会话同理）。"""
+    s = ScriptedSend()
+    s.on(ROOT, resp(status=302, headers={"location": "/logout.php"}))
+    sitemap = await Crawler(s, config=CrawlConfig(exclude_paths=("logout",))).crawl(ROOT)
+    assert sitemap.stats["pages_crawled"] == 1  # 只有根页本身
+    assert not any("logout" in u for u in s.urls())  # 重定向目标被排除，未跟随

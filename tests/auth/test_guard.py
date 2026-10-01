@@ -13,6 +13,7 @@ import pytest
 from tests.contracts.bases import GateHarness, GateKeeperContractTest
 from vulnhound.auth.guard import AuthGuard
 from vulnhound.contracts.authz import AuthorizationRecord, OutboundRequest
+from vulnhound.contracts.engine import SessionInfo
 from vulnhound.contracts.errors import AuthorizationDenied
 from vulnhound.store.store import SqliteStore
 
@@ -310,3 +311,57 @@ class EventSpyStore(SpyStore):
     async def append_http_trace(self, row):
         self._events.append("trace")
         return await self.real.append_http_trace(row)
+
+
+# —— M3：POST 请求体 / 请求级头 / trace_id / set_cookies 消费（契约三处同步之一）——
+
+
+async def test_send_transmits_body_content_type_and_headers(tmp_path):
+    """POST 型出站：body 原样传输，content_type 进头，请求级头优先于会话头。"""
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, text="ok")
+
+    env = await _env(tmp_path, handler)
+    try:
+        await _authorize(env)
+        session = SessionInfo(
+            cookies={"SID": "abc"}, headers={"X-Session": "session"},
+            established_by="config",
+        )
+        resp = await env.guard.send(OutboundRequest(
+            url="http://t/login", method="POST", initiator="login",
+            body="a=1&b=2", content_type="application/x-www-form-urlencoded",
+            headers={"X-Probe": "yes", "X-Session": "request"},
+        ), session=session)
+        sent = captured[0]
+        assert sent.content == b"a=1&b=2"
+        assert sent.headers["content-type"] == "application/x-www-form-urlencoded"
+        assert sent.headers["x-probe"] == "yes"
+        assert sent.headers["x-session"] == "request"  # 请求级覆盖会话头
+        assert "SID=abc" in sent.headers["cookie"]  # 会话 cookie 照常注入
+        assert resp.status == 200
+    finally:
+        await env.close()
+
+
+async def test_send_returns_trace_id_and_set_cookies(tmp_path):
+    """trace_id 直连落库行（evidence 取证链）；Set-Cookie 解析进 set_cookies。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, text="x", headers={"Set-Cookie": "PHPSESSID=xyz; path=/"})
+
+    env = await _env(tmp_path, handler)
+    try:
+        await _authorize(env)
+        resp = await env.guard.send(OutboundRequest(
+            url="http://t/", method="GET", initiator="login", scan_id="s-login"))
+        assert resp.set_cookies.get("PHPSESSID") == "xyz"
+        assert resp.trace_id
+        timeline = await env.real.get_trace_timeline("s-login")
+        assert timeline.http_traces[0].id == resp.trace_id
+    finally:
+        await env.close()

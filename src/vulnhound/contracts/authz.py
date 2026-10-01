@@ -51,9 +51,11 @@ class OutboundRequest(BaseModel):
     initiator: str  # "detector:sqli-error" / "tool:http_request" / "mcp:nmap"
     scan_id: str = ""  # probe/detector 出站关联的扫描（trace 归因）
     # —— A 线兼容新增（M3 前置）：POST 型检测（form 注入 / 文件上传）的请求体 ——
-    # 带默认值=兼容变更（§8）；待 auth.send 消费（@ C 线），消费前 GET 型链路不受影响。
+    # 带默认值=兼容变更（§8）；M3 起由 auth.send 消费，GET 型链路不受影响。
     body: str | None = None  # 表单编码或 multipart 整体文本
     content_type: str | None = None  # body 对应的 Content-Type
+    # —— M3 兼容新增：请求级附加头（B 线 http_request 工具 / 登录执行器携带 Cookie）——
+    headers: dict[str, str] = {}  # 与会话头合并，请求级优先
 
 
 class DenyReason(str, Enum):

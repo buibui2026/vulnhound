@@ -48,7 +48,7 @@ class ReflectedXSSDetector(BaseDetector):
                 if context is not None:
                     findings.append(self.candidate(
                         ctx, entry, param=param.name, payload=value, request=req,
-                        signal=f"canary 原样回显于{context}", confidence="medium",
+                        signal=f"canary 原样回显于{context}", confidence="medium", resp=resp,
                     ))
                     break
         return findings

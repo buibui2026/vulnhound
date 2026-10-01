@@ -41,6 +41,8 @@ class BaselineResponse(BaseModel):
     body_digest: str                          # sha256 前 16 位
     body_snippet: str                         # 截断到 4KB
     headers: dict[str, str] = {}              # 子集（ct/cl/server）
+    trace_id: str | None = None               # 门卫落库的 http_trace 行 id（M3 兼容新增，evidence 取证链直连）
+    set_cookies: dict[str, str] = {}          # 响应 Set-Cookie 解析（M3 兼容新增，登录会话建立用）
 
 class CandidateFinding(BaseModel):
     """候选：规则命中即产生，允许假阳性。检测器 → 验证器 → triage。"""
@@ -52,6 +54,7 @@ class CandidateFinding(BaseModel):
     confidence: Literal["low", "medium", "high"]
     trigger_request: OutboundRequest | None = None   # 命中时的出站请求快照（A 线兼容新增，验证器重放用）
     matched_param: str | None = None          # 命中参数名（A 线兼容新增，差异验证变体注入用）
+    trace_ids: list[str] = []                 # 触发请求对应的 http_trace 行（M3 兼容新增）
 
 class Verdict(BaseModel):
     """验证结论：验证器复核候选后的低影响判定。"""
@@ -123,6 +126,7 @@ class OutboundRequest(BaseModel):
     scan_id: str = ""                         # 关联扫描（trace 归因）
     body: str | None = None                   # 请求体（A 线兼容新增；form 编码或 multipart 整体文本）
     content_type: str | None = None           # body 的 Content-Type（A 线兼容新增）
+    headers: dict[str, str] = {}              # 请求级附加头（M3 兼容新增；与会话头合并，请求级优先）
 
 class DenyReason(str, Enum):
     UNAUTHORIZED = "unauthorized"             # 未命中清单
