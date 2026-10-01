@@ -1,5 +1,18 @@
 """vulnhound 契约层：状态机纯函数、统一异常与跨模块数据类型（零依赖，供所有模块消费）。"""
 
+from vulnhound.contracts.agent_io import (
+    AttackOutput,
+    AttackTask,
+    EntryDecision,
+    LoginPlan,
+    NarrativeSection,
+    ReconOutput,
+    ReconTask,
+    ReportOutput,
+    ReportTask,
+    TriageOutput,
+    TriageTask,
+)
 from vulnhound.contracts.authz import (
     ApprovalDecision,
     ApprovalRequest,
@@ -50,6 +63,7 @@ from vulnhound.contracts.service_io import (
     StartScanRequest,
     TraceView,
 )
+from vulnhound.contracts.skills import SkillContent, SkillMeta
 from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState, next_phase, next_state
 from vulnhound.contracts.tools import Permission, ToolCtx, ToolError, ToolResult
 from vulnhound.contracts.vulndb import CheckDef
@@ -59,6 +73,8 @@ __all__ = [
     "ApprovalDecision",
     "ApprovalRequest",
     "ApprovalView",
+    "AttackOutput",
+    "AttackTask",
     "AuthorizationDenied",
     "AuthorizationRecord",
     "BaselineResponse",
@@ -68,6 +84,7 @@ __all__ = [
     "Detector",
     "EngineCtx",
     "Entry",
+    "EntryDecision",
     "EntryId",
     "Evidence",
     "Finding",
@@ -81,11 +98,17 @@ __all__ = [
     "LLMMessage",
     "LLMResponse",
     "LLMUnavailable",
+    "LoginPlan",
+    "NarrativeSection",
     "OutboundError",
     "OutboundRequest",
     "Param",
     "Permission",
     "PluginError",
+    "ReconOutput",
+    "ReconTask",
+    "ReportOutput",
+    "ReportTask",
     "ScanEvent",
     "ScanEventRow",
     "ScanNotFound",
@@ -98,6 +121,8 @@ __all__ = [
     "SessionInfo",
     "Severity",
     "SiteMap",
+    "SkillContent",
+    "SkillMeta",
     "StartScanRequest",
     "Store",
     "TargetUnreachable",
@@ -107,6 +132,8 @@ __all__ = [
     "ToolError",
     "ToolResult",
     "TraceView",
+    "TriageOutput",
+    "TriageTask",
     "Usage",
     "Verdict",
     "Verifier",

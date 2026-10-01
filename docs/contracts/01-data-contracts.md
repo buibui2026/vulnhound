@@ -224,7 +224,21 @@ class CheckDef(BaseModel):
     references: list[str] = []
 ```
 
-## 8. 变更纪律
+## 8. 技能域（生产者：skills，消费者：agents；定义于 `contracts/skills.py`）
+
+```python
+class SkillMeta(BaseModel):                   # 索引项：仅注入 system prompt
+    name: str
+    description: str
+
+class SkillContent(BaseModel):                # load_skill 按需加载的全文
+    meta: SkillMeta
+    body: str                                 # SKILL.md markdown 正文
+    references: list[str] = []                # references/ 文件名清单
+    scripts: list[str] = []                   # scripts/ 文件名清单（永不自动执行）
+```
+
+## 9. 变更纪律
 
 - 字段新增（带默认值）= 兼容变更；删改字段/枚举值 = 破坏性变更，须同步：契约测试、双方实现、本文档。
 - 所有枚举用 `Literal` 而非裸 str，类型即文档。
