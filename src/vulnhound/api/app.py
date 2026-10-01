@@ -49,7 +49,6 @@ def create_app(
 
     @app.exception_handler(VulnhoundError)
     async def domain_error(_: Request, exc: VulnhoundError) -> JSONResponse:
-        from fastapi import HTTPException
 
         http_exc = errors.to_http(exc)
         return JSONResponse(

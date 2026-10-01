@@ -26,8 +26,8 @@ class _Guard:
         self._guard = AuthGuard(real, self._http, ci=ci, default_rate=1000)
         self.sends: list[OutboundRequest] = []
 
-    async def check(self, req):
-        return await self._guard.check(req)
+    async def check(self, req, *, ci=None):
+        return await self._guard.check(req, ci=ci)
 
     async def send(self, req, *, session=None, timeout=30.0):
         self.sends.append(req)

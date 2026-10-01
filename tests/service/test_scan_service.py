@@ -17,7 +17,7 @@ class GuardStub:
         from vulnhound.contracts.authz import DenyReason, GuardDecision
         self._d = GuardDecision(allowed=False, deny_reason=DenyReason.UNAUTHORIZED)
 
-    async def check(self, req):
+    async def check(self, req, *, ci=None):
         return self._d
 
     async def send(self, req, *, session=None, timeout=30.0):
