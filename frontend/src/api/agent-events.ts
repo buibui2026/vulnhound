@@ -8,7 +8,7 @@
 import { api } from './client'
 
 /** TODO(B 线合入后): 置为 false 走真实端点 */
-const USE_MOCK = true
+const USE_MOCK = false
 
 export type AgentEventType = 'task_start' | 'llm_call' | 'tool_call' | 'output' | 'done'
 

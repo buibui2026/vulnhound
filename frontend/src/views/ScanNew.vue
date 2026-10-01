@@ -94,14 +94,15 @@ async function start() {
     <div class="card">
       <h3>发起扫描</h3>
       <div class="hint">
-        从未授权目标发起时，扫描会停在「待审批」等你批准——这正是系统的安全门。
+        点击「开始扫描」后将跳转到扫描详情页——实时查看 phase 进度、findings 发现、HTTP trace 留痕、Agent 执行流。<br>
+        未授权目标会先停在「待审批」等你批准（安全门），批准后自动开始。
         <span class="api-tag">POST /scans</span>
       </div>
 
       <div v-if="loading" class="hint">加载中…</div>
       <template v-else>
         <div class="field">
-          <label>选择目标（已授权目标预选 · {{ authorizedCount }}/{{ targets.length }} 已授权）</label>
+          <label>勾选要扫描的目标（已授权的会预选，未授权的发起后需审批）</label>
           <div v-if="targets.length">
             <div v-for="t in targets" :key="t.url" class="check" :data-target="t.url">
               <input

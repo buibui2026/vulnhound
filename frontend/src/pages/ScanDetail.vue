@@ -263,6 +263,15 @@ onUnmounted(() => {
         <Timeline :events="timelineEvents" />
       </div>
 
+      <!-- Agent 执行流（跳转链接 + 内嵌摘要） -->
+      <div v-if="state === 'completed' || state === 'running'" class="card" data-section="agent-flow-link">
+        <h3>Agent 执行流</h3>
+        <div class="hint">LLM 每轮决策、工具调用参数与结果、最终输出——全事件流可回放。</div>
+        <router-link :to="`/scans/${scanId}/agent-flow`" class="btn btn-secondary" style="margin-top:8px">
+          📋 查看完整执行流 →
+        </router-link>
+      </div>
+
       <!-- Findings：列表端点就绪前显示 summary 徽章 -->
       <div class="card">
         <h3>
