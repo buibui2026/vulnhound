@@ -1,16 +1,28 @@
 <script setup lang="ts">
 /**
- * 扫描报告页：md/html 切换（GET /scans/{id}/report?format=md|html）+
- * ReportViewer 渲染（md → marked+DOMPurify；html → iframe srcdoc）+ 下载当前格式。
+ * 扫描报告页：md/html 切换 + ReportViewer 渲染 + 任务执行记录（scan_events + findings + trace）。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import ReportViewer from '../components/ReportViewer.vue'
-import Timeline from '../components/Timeline.vue'
-import type { ScanEvent } from '../api/sse'
 
 type ReportFormat = 'md' | 'html'
+
+interface ScanEventRow {
+  scan_id: string; from_state: string; to_state: string
+  phase: string | null; trigger: string; reason: string | null; ts: string
+}
+interface HttpTraceRow {
+  id: string; scan_id: string; method: string; url: string
+  status: number | null; latency_ms: number | null
+  initiator: string; finding_id: string | null; ts: string
+}
+interface TraceView { scan_id: string; events: ScanEventRow[]; http_traces: HttpTraceRow[] }
+interface FindingRow {
+  id: string; scan_id: string; check_id: string; entry_id: string
+  severity: string; status: string; triage_reason: string | null
+}
 
 const route = useRoute()
 const scanId = computed(() => String(route.params.id ?? ''))
@@ -19,23 +31,17 @@ const format = ref<ReportFormat>('md')
 const content = ref('')
 const loading = ref(false)
 const error = ref('')
-const timelineEvents = ref<ScanEvent[]>([])
 
-async function loadTimeline(): Promise<void> {
-  if (!scanId.value) return
-  try {
-    const view = await api.get<{ events: ScanEvent[] }>(`/scans/${scanId.value}/trace`)
-    timelineEvents.value = view.events ?? []
-  } catch { /* 静默降级：时间线可选 */ }
-}
+// 任务执行记录
+const traceView = ref<TraceView | null>(null)
+const findings = ref<FindingRow[]>([])
 
-async function load() {
+async function load(): Promise<void> {
   if (!scanId.value) return
   loading.value = true
   error.value = ''
   content.value = ''
   try {
-    // FileResponse：text/markdown | text/html → client 按纯文本返回
     content.value = await api.get<string>(`/scans/${scanId.value}/report`, {
       query: { format: format.value },
     })
@@ -46,16 +52,28 @@ async function load() {
   }
 }
 
-function switchFormat(f: ReportFormat) {
-  if (format.value !== f && !loading.value) format.value = f
+async function loadTrace(): Promise<void> {
+  if (!scanId.value) return
+  try {
+    traceView.value = await api.get<TraceView>(`/scans/${scanId.value}/trace`)
+  } catch { /* 静默 */ }
 }
 
-watch(format, () => void load())
-watch(scanId, () => void load())
-onMounted(() => { load(); loadTimeline() })
+async function loadFindings(): Promise<void> {
+  if (!scanId.value) return
+  try {
+    findings.value = await api.get<FindingRow[]>(`/scans/${scanId.value}/findings`)
+  } catch { findings.value = [] }
+}
 
-/** 下载当前格式（Blob 触发浏览器另存，文件名含 scan id） */
-function download() {
+function switchFormat(f: ReportFormat): void {
+  if (format.value === f) return
+  format.value = f
+  void load()
+}
+
+async function download(): Promise<void> {
+  if (!content.value) return
   const mime = format.value === 'md' ? 'text/markdown' : 'text/html'
   const blob = new Blob([content.value], { type: mime })
   const url = URL.createObjectURL(blob)
@@ -65,6 +83,62 @@ function download() {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+// 时间格式化：取 HH:MM:SS
+function fmtTime(ts: string): string {
+  if (!ts) return '—'
+  try { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }) } catch { return ts.slice(11, 19) }
+}
+// 日期格式化
+function fmtDate(ts: string): string {
+  if (!ts) return '—'
+  try { return new Date(ts).toLocaleDateString('zh-CN') } catch { return ts.slice(0, 10) }
+}
+
+// 任务执行记录：scan_events + findings 合并按时间排序
+interface TaskRecord {
+  time: string; id: string; task: string; result: string
+}
+const taskRecords = computed<TaskRecord[]>(() => {
+  const out: TaskRecord[] = []
+  // 状态迁移事件
+  if (traceView.value) {
+    for (const e of traceView.value.events) {
+      const phaseLabel = e.phase ? ` · ${e.phase}` : ''
+      const reason = e.reason ? `（${e.reason}）` : ''
+      out.push({
+        time: fmtTime(e.ts),
+        id: `${e.from_state}→${e.to_state}`,
+        task: `${e.to_state}${phaseLabel}`,
+        result: `${e.trigger}${reason}`,
+      })
+    }
+    // HTTP 请求（每个检测器的动作）
+    for (const t of traceView.value.http_traces) {
+      if (t.initiator.startsWith('detector:') || t.initiator.startsWith('verifier:') || t.initiator === 'baseline') {
+        out.push({
+          time: fmtTime(t.ts),
+          id: t.id,
+          task: `${t.initiator} ${t.method} ${t.url.replace(/^https?:\/\/[^/]+/, '')}`,
+          result: `${t.status ?? '—'} · ${t.latency_ms?.toFixed(0) ?? '—'}ms`,
+        })
+      }
+    }
+  }
+  // findings
+  for (const f of findings.value) {
+    out.push({
+      time: '', // finding 本身无 ts 字段，放最后
+      id: f.id,
+      task: `finding · ${f.check_id}`,
+      result: `${f.severity} · ${f.status}${f.triage_reason ? ` · ${f.triage_reason}` : ''}`,
+    })
+  }
+  return out
+})
+
+watch(scanId, () => { void load(); void loadTrace(); void loadFindings() })
+onMounted(() => { void load(); void loadTrace(); void loadFindings() })
 </script>
 
 <template>
@@ -85,95 +159,53 @@ function download() {
 
     <div class="rep-toolbar">
       <div class="vb-tabs" role="tablist" aria-label="报告格式">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="format === 'md'"
-          :class="{ on: format === 'md' }"
-          @click="switchFormat('md')"
-        >
-          Markdown
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="format === 'html'"
-          :class="{ on: format === 'html' }"
-          @click="switchFormat('html')"
-        >
-          HTML
-        </button>
+        <button type="button" role="tab" :aria-selected="format === 'md'"
+          :class="{ on: format === 'md' }" @click="switchFormat('md')">Markdown</button>
+        <button type="button" role="tab" :aria-selected="format === 'html'"
+          :class="{ on: format === 'html' }" @click="switchFormat('html')">HTML</button>
       </div>
     </div>
 
     <div v-if="error" class="rep-error" role="alert">{{ error }}</div>
     <ReportViewer v-else :format="format" :content="content" :loading="loading" />
 
-    <!-- 执行时间线（任务记录 · 来自 scan_events 全量） -->
-    <div v-if="timelineEvents.length" class="card" style="margin-top:24px" data-section="report-timeline">
-      <h3>执行时间线（{{ timelineEvents.length }} 个事件 · 任务记录）</h3>
-      <Timeline :events="timelineEvents" />
+    <!-- 任务执行记录 -->
+    <div v-if="taskRecords.length" class="card task-log" data-section="task-log">
+      <h3>任务执行记录（{{ taskRecords.length }} 条）</h3>
+      <div class="hint">扫描全过程的状态迁移、检测动作、发现结果——每条带时间与 ID。</div>
+      <table class="tbl">
+        <thead>
+          <tr><th style="width:90px">时间</th><th style="width:260px">ID</th><th>任务</th><th>结果</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="(r, i) in taskRecords" :key="i" :data-task-idx="i">
+            <td class="mono ts">{{ r.time || '—' }}</td>
+            <td class="mono">{{ r.id }}</td>
+            <td>{{ r.task }}</td>
+            <td class="result">{{ r.result }}</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
     <div class="pagefoot">
-      <b>本页接口：</b>GET /scans/{id}/report?format=md|html（已有）· 叙事段需 LLM
-      配置（可降级纯模板）· HTML 以 sandbox iframe 呈现（禁脚本执行）
+      <b>本页接口：</b>GET /scans/{id}/report · GET /scans/{id}/trace · GET /scans/{id}/findings
     </div>
   </section>
 </template>
 
 <style scoped>
-.rep-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  gap: var(--sp-3);
-}
-.page-title {
-  font-size: 18px;
-  font-weight: 600;
-}
-.page-title .id {
-  font-weight: 400;
-}
-.rep-toolbar {
-  display: flex;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-4);
-  align-items: center;
-}
-/* 分段控件（照原型 rep-toolbar 内 tabs） */
-.vb-tabs {
-  display: flex;
-  gap: 2px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 3px;
-}
-.vb-tabs button {
-  padding: 4px 14px;
-  border-radius: 4px;
-  font-size: 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-  font-family: inherit;
-}
-.vb-tabs button.on {
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  font-weight: 500;
-  color: var(--text-1);
-}
-.rep-error {
-  background: var(--red-50);
-  color: var(--red-600);
-  border: 1px solid var(--red-100);
-  border-radius: var(--r-md);
-  font-size: 12px;
-  padding: 10px 14px;
-}
+.rep-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--sp-4); }
+.page-title { font-size: 18px; font-weight: 600; }
+.id { font-weight: 400; font-size: 14px; color: var(--text-2); }
+.rep-toolbar { margin-bottom: var(--sp-4); }
+.vb-tabs { display: flex; gap: 2px; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--r-md); padding: 3px; width: fit-content; }
+.vb-tabs button { padding: 5px 14px; border-radius: var(--r-sm); font-size: 12px; color: var(--text-2); cursor: pointer; border: 0; background: none; }
+.vb-tabs button.on { background: var(--surface); color: var(--text-1); box-shadow: var(--shadow-sm); font-weight: 500; }
+.rep-error { background: var(--red-50); color: var(--red-600); border: 1px solid var(--red-100); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); }
+
+.task-log { margin-top: var(--sp-6); }
+.task-log .ts { color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.task-log .result { color: var(--text-2); font-size: 12px; }
+.task-log .mono { font-size: 11px; word-break: break-all; }
 </style>
