@@ -42,7 +42,7 @@ function statusClass(status: number | null): string {
       <span class="req mono">
         {{ t.method }} {{ t.url }} →
         <b :class="statusClass(t.status)">{{ t.status === null ? '…' : t.status }}</b>
-        <i v-if="t.latency_ms !== null && t.latency_ms !== undefined" class="lat">{{ t.latency_ms }}ms</i>
+        <i v-if="t.latency_ms !== null && t.latency_ms !== undefined" class="lat">{{ t.latency_ms.toFixed(1) }}ms</i>
       </span>
     </div>
   </div>
