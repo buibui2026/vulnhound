@@ -80,9 +80,13 @@ function toAuthorize(url: string): void {
 async function toScanNew(t: TargetView): Promise<void> {
   scanning.value = t.url
   try {
+    // 从当前授权记录取允许的检测项——只测授权范围内的
+    const auth = authFor(t.url)
+    const checks = auth && auth.allowed_check_ids !== 'all'
+      ? auth.allowed_check_ids : null
     const ref = await api.post<{ scan_id: string; state: string }>('/scans', {
       targets: [t.url],
-      checks: null,
+      checks,
       ci: false,
       max_concurrency: 3,
     })

@@ -14,5 +14,10 @@ class AuthService:
     async def create(self, rec: AuthorizationRecord) -> None:
         await self._store.save_authorization(rec)
 
+    async def save_and_replace(self, rec: AuthorizationRecord) -> None:
+        """替换式保存：同 pattern 的旧授权全部撤销，只留这一条（防累积）。"""
+        await self._store.revoke_authorization(rec.target_pattern)
+        await self._store.save_authorization(rec)
+
     async def revoke(self, target_pattern: str) -> None:
         await self._store.revoke_authorization(target_pattern)

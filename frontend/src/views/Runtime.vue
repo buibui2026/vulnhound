@@ -6,7 +6,7 @@
  * c) Agent 执行流区 —— getAgentEvents(scanId)（当前 mock，B 线合入后自动走
  *    GET /scans/{id}/agent-events），按 role 分卡渲染 AgentFlow 时间线
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
 import { getAgentEvents, type AgentEvent } from '../api/agent-events'
 import AgentFlow from '../components/AgentFlow.vue'
@@ -132,7 +132,18 @@ async function load(): Promise<void> {
 onMounted(async () => {
   await loadLatestFlow()
   await load()
+  // 扫描进行中自动刷新执行流（5s 轮询）
+  autoRefresh = setInterval(async () => {
+    await load()
+    // 如果有 running 状态的扫描，刷新执行流
+    if (scanId.value) {
+      try { events.value = await getAgentEvents(scanId.value) } catch {}
+    }
+  }, 5000)
 })
+
+let autoRefresh: ReturnType<typeof setInterval> | null = null
+onUnmounted(() => { if (autoRefresh) clearInterval(autoRefresh) })
 </script>
 
 <template>

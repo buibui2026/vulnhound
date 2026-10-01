@@ -84,13 +84,14 @@ onUnmounted(() => {
       </thead>
       <tbody>
         <tr v-if="loading && scans.length === 0">
-          <td colspan="5" class="empty">加载中…</td>
+          <td colspan="7" class="empty">加载中…</td>
         </tr>
         <tr v-else-if="scans.length === 0">
-          <td colspan="5" class="empty">尚无扫描——点击右上角「发起扫描」开始第一次漏扫。</td>
+          <td colspan="7" class="empty">尚无扫描——从「目标与授权」发起第一次漏扫。</td>
         </tr>
         <template v-else>
           <tr v-for="s in scans" :key="s.scan_id" :data-scan="s.scan_id">
+          <td class="mono scan-id">{{ s.scan_id }}</td>
           <td class="mono">{{ s.target }}</td>
           <td>
             <span class="badge" :class="stateBadge(s.state).cls">
@@ -99,6 +100,7 @@ onUnmounted(() => {
           </td>
           <td class="mono">{{ phaseText(s) }}</td>
           <td>{{ s.progress['requests_sent'] ?? 0 }}</td>
+          <td class="mono ts">{{ s.created_at ? new Date(s.created_at).toLocaleString('zh-CN', { hour12: false }) : '—' }}</td>
           <td class="ops">
             <router-link :to="`/scans/${s.scan_id}`" class="btn btn-secondary btn-sm">详情</router-link>
             <router-link
@@ -155,4 +157,6 @@ onUnmounted(() => {
   justify-content: flex-end;
   align-items: center;
 }
+.scan-id { font-size: 11px; color: var(--brand-500); font-weight: 600; }
+.ts { font-size: 11px; color: var(--text-3); white-space: nowrap; }
 </style>

@@ -14,7 +14,7 @@ async def list_(request: Request) -> list[AuthorizationRecord]:
 
 @router.post("", status_code=201)
 async def create(rec: AuthorizationRecord, request: Request) -> dict[str, str]:
-    await request.app.state.auth_service.create(rec)
+    await request.app.state.auth_service.save_and_replace(rec)
     return {"status": "created"}
 
 
