@@ -107,7 +107,7 @@ const taskRecords = computed<TaskRecord[]>(() => {
       const phaseLabel = e.phase ? ` · ${e.phase}` : ''
       const reason = e.reason ? `（${e.reason}）` : ''
       out.push({
-        time: fmtTime(e.ts),
+        time: e.ts, // 保留原始 ISO 用于排序
         id: `${e.from_state}→${e.to_state}`,
         task: `${e.to_state}${phaseLabel}`,
         result: `${e.trigger}${reason}`,
@@ -117,7 +117,7 @@ const taskRecords = computed<TaskRecord[]>(() => {
     for (const t of traceView.value.http_traces) {
       if (t.initiator.startsWith('detector:') || t.initiator.startsWith('verifier:') || t.initiator === 'baseline') {
         out.push({
-          time: fmtTime(t.ts),
+          time: t.ts,
           id: t.id,
           task: `${t.initiator} ${t.method} ${t.url.replace(/^https?:\/\/[^/]+/, '')}`,
           result: `${t.status ?? '—'} · ${t.latency_ms?.toFixed(0) ?? '—'}ms`,
@@ -125,16 +125,23 @@ const taskRecords = computed<TaskRecord[]>(() => {
       }
     }
   }
-  // findings
+  // findings（无时间戳，放最后）
   for (const f of findings.value) {
     out.push({
-      time: '', // finding 本身无 ts 字段，放最后
+      time: '',
       id: f.id,
       task: `finding · ${f.check_id}`,
       result: `${f.severity} · ${f.status}${f.triage_reason ? ` · ${f.triage_reason}` : ''}`,
     })
   }
-  return out
+  // 按时间排序（有时间戳的在前；无时间戳的 finding 在后）
+  out.sort((a, b) => {
+    if (!a.time && !b.time) return 0
+    if (!a.time) return 1
+    if (!b.time) return -1
+    return a.time.localeCompare(b.time)
+  })
+  return out.map(r => ({ ...r, time: r.time ? fmtTime(r.time) : '—' }))
 })
 
 watch(scanId, () => { void load(); void loadTrace(); void loadFindings() })

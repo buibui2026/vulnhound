@@ -33,7 +33,7 @@ onMounted(async () => {
     checks.value = c
     // 已授权目标预选；?url= 携入的目标强制选中（即便会触发审批）
     selectedTargets.value = t.filter((x) => x.auth_status === 'authorized').map((x) => x.url)
-    const fromQuery = typeof route.query.url === 'string' ? route.query.url : ''
+    const fromQuery = typeof route.query.target === 'string' ? route.query.target : ''
     if (fromQuery && !selectedTargets.value.includes(fromQuery)) selectedTargets.value.push(fromQuery)
     selectedChecks.value = c.map((x) => x.id)
   } catch (e) {
