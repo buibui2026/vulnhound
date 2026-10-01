@@ -96,14 +96,30 @@ const ROLE_META: Record<string, { label: string; fallback: string; badge: string
 const roleMeta = (name: string) => ROLE_META[name] ?? { label: name, fallback: '—', badge: 'bg-gray' }
 const fmtTok = (n: number): string => `${n >= 1000 ? (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k' : n} tok`
 
-/* ---- Agent 执行流（mock → B 线端点） ---- */
-const scanId = ref('a3f8c2')
+/* ---- Agent 执行流 ---- */
+interface ScanListItem { scan_id: string; target: string; state: string }
+const recentScans = ref<ScanListItem[]>([])
+const scanId = ref('')
 const events = ref<AgentEvent[]>([])
 const flowError = ref('')
+
+async function loadScans(): Promise<void> {
+  try {
+    const scans = await api.get<ScanListItem[]>('/scans')
+    recentScans.value = scans.slice(0, 20)
+    // 自动选中最新已完成的
+    const done = scans.find((s) => s.state === 'completed')
+    if (done && !scanId.value) {
+      scanId.value = done.scan_id
+      await loadFlow()
+    }
+  } catch { /* 静默降级 */ }
+}
 
 async function loadFlow(): Promise<void> {
   flowError.value = ''
   events.value = []
+  if (!scanId.value) return
   try {
     events.value = await getAgentEvents(scanId.value)
   } catch (err) {
@@ -123,7 +139,7 @@ async function load(): Promise<void> {
 }
 
 onMounted(async () => {
-  await loadFlow()
+  await loadScans()
   await load()
 })
 </script>
@@ -217,9 +233,13 @@ onMounted(async () => {
         <span class="mono">GET /scans/{id}/agent-events</span>（B 线合入前为 mock 数据）
       </div>
       <div class="flow-pick">
-        <label class="pick-label" for="flow-scan">scan id</label>
-        <input id="flow-scan" v-model="scanId" type="text" class="mono pick-input" @keyup.enter="loadFlow" />
-        <button class="btn btn-secondary btn-sm" @click="loadFlow">查看</button>
+        <label class="pick-label" for="flow-scan">选择扫描</label>
+        <select id="flow-scan" v-model="scanId" class="pick-input" @change="loadFlow">
+          <option value="" disabled>— 选择一次扫描 —</option>
+          <option v-for="s in recentScans" :key="s.scan_id" :value="s.scan_id">
+            {{ s.scan_id }} · {{ s.target }} · {{ s.state }}
+          </option>
+        </select>
       </div>
       <div v-if="flowError" class="flow-err">执行流加载失败：{{ flowError }}</div>
       <div v-for="role in flowRoles" :key="role" class="flow-block" :data-flow-role="role">
