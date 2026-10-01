@@ -6,8 +6,10 @@
 """
 
 import asyncio
+import io
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -21,6 +23,16 @@ from vulnhound.contracts.llm import LLMResponse, Usage
 
 PROBE_SERVER = Path(__file__).parents[1] / "mcp" / "probe_server.py"
 SKILL_SRC = Path(__file__).parents[1] / "skills" / "fixtures"
+
+
+def _zip_dir(src: Path) -> bytes:
+    """把技能目录树打包成 ZIP 字节流（POST /skills 的 multipart 载荷）。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for p in sorted(src.rglob("*")):
+            if p.is_file():
+                zf.write(p, p.relative_to(src).as_posix())
+    return buf.getvalue()
 
 
 def _handler(request):
@@ -90,10 +102,10 @@ async def test_no_plugins_scan_still_completes(env):
 async def test_skill_index_and_forced_mount_reach_agent_prompt(env):
     """任务④：技能索引注入 system prompt + 强制挂载全文 + load_skill 进工具池。"""
     client, runtime, _ = env
-    r = await client.post("/skills", json={"source": str(SKILL_SRC)})
+    r = await client.post("/skills", files={
+        "file": ("skill.zip", _zip_dir(SKILL_SRC), "application/zip")})
     assert r.status_code == 201
-    installed = {m["name"] for m in r.json()["installed"]}
-    assert "web-false-positive-patterns" in installed
+    assert r.json()["skill"]["name"] == "web-false-positive-patterns"
 
     class _RecLLM:
         def __init__(self):

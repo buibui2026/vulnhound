@@ -8,7 +8,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]  # 锚定仓库根，不依赖运行目录
 FILES = sorted(REPO.joinpath("src/vulnhound/contracts").rglob("*.py")) + sorted(
     REPO.joinpath("docs/contracts").rglob("*.md"))
-EXPECTED = "9822401b1960d960"  # 2026-10-01 锁基线；有意变更时随独立 PR 更新
+EXPECTED = "877e54a0f626e5c7"  # 2026-10-01 M6 skills ZIP multipart 契约变更后重锁
 
 
 def test_contract_fingerprint_locked():

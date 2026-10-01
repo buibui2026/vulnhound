@@ -62,12 +62,6 @@ class ApprovalView(BaseModel):
 # —— M4 插件面 ——
 
 
-class InstallSkillRequest(BaseModel):
-    """POST /skills：从本地路径或 git URL 安装技能目录。"""
-
-    source: str
-
-
 class MountMcpRequest(BaseModel):
     """POST /mcps：挂载 stdio MCP server。trusted=显式信任确认（缺省拒）。"""
 
