@@ -17,6 +17,7 @@ class ScanRow(BaseModel):
     created_at: datetime
     updated_at: datetime
     error_ctx: str | None = None  # failed 时保留上下文
+    requested_checks: list[str] = []  # 创建时请求的检测项（报告附录透明性用）
 
 
 class ScanEventRow(BaseModel):

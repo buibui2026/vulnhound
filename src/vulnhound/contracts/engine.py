@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from vulnhound.contracts.authz import OutboundRequest
+
 EntryId = str  # 语义化 id："{scan_id}:e{n}"
 
 
@@ -11,6 +13,7 @@ class Param(BaseModel):
     name: str
     location: Literal["query", "body", "path", "header", "form"]
     value_type: Literal["string", "number", "file", "unknown"] = "unknown"
+    value: str | None = None  # 表单默认值/隐藏字段（csrf token 等），验证器如实重放用
 
 
 class Entry(BaseModel):
@@ -58,6 +61,9 @@ class CandidateFinding(BaseModel):
     evidence_id: str  # ← evidence 表
     matched_signal: str  # 命中信号描述（如"MySQL 报错正则 #3"）
     confidence: Literal["low", "medium", "high"]
+    # —— A 线兼容新增（默认 None）：验证器重放/取证所需的触发上下文 ——
+    trigger_request: OutboundRequest | None = None  # 命中时的出站请求原样快照
+    matched_param: str | None = None  # 命中参数名（差异验证变体注入用）
 
 
 class Verdict(BaseModel):

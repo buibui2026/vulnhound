@@ -3,7 +3,13 @@
 import pytest
 from pydantic import ValidationError
 
-from vulnhound.contracts.authz import AuthorizationRecord, DenyReason, GuardDecision, Scope
+from vulnhound.contracts.authz import (
+    AuthorizationRecord,
+    DenyReason,
+    GuardDecision,
+    OutboundRequest,
+    Scope,
+)
 from vulnhound.contracts.engine import (
     BaselineResponse,
     CandidateFinding,
@@ -95,6 +101,30 @@ def test_deny_reason_members():
     assert {m.value for m in DenyReason} >= expected
 
 
+def test_outbound_request_body_compatible_defaults():
+    """A 线兼容新增（§8 带默认值）：GET 型出站不受影响；POST 型可携带请求体。"""
+    r = OutboundRequest(url="http://t/", method="GET", initiator="probe")
+    assert r.body is None and r.content_type is None
+    posted = OutboundRequest(url="http://t/u", method="POST", initiator="detector:file-upload",
+                             body="a=1", content_type="application/x-www-form-urlencoded")
+    assert posted.body == "a=1"
+
+
+def test_param_and_candidate_a_line_extensions():
+    """A 线兼容新增：Param.value（表单重放）/ CandidateFinding.trigger_request+matched_param。"""
+    p = Param(name="id", location="query")
+    assert p.value is None
+    c = CandidateFinding(id="f1", check_id="sqli-error", entry_id="s1:e1",
+                         evidence_id="ev1", matched_signal="MySQL 正则", confidence="high")
+    assert c.trigger_request is None and c.matched_param is None
+    c2 = CandidateFinding(id="f2", check_id="sqli-error", entry_id="s1:e1",
+                          evidence_id="ev2", matched_signal="MySQL 正则", confidence="high",
+                          matched_param="id",
+                          trigger_request=OutboundRequest(url="http://t/?id=1'", method="GET",
+                                                          initiator="detector:sqli-error"))
+    assert c2.trigger_request.url == "http://t/?id=1'"
+
+
 def test_permission_members():
     assert {m.value for m in Permission} == {"safe", "network", "destructive"}
 
@@ -140,7 +170,12 @@ def test_package_reexports_all_domains():
                  "DenyReason", "GuardDecision", "Permission", "ToolCtx", "ToolError", "ToolResult",
                  "ToolCall", "LLMMessage", "Usage", "LLMResponse", "ScanRow", "ScanEventRow",
                  "HttpTraceRow", "AgentTraceRow", "StartScanRequest", "ScanRef", "ScanSnapshot",
-                 "TraceView", "ApprovalView"):
+                 "TraceView", "ApprovalView",
+                 # B 线补充：四角色 I/O（docs/contracts/03）与技能域（docs/contracts/01 §8）
+                 "ReconTask", "ReconOutput", "AttackTask", "AttackOutput",
+                 "TriageTask", "TriageOutput", "ReportTask", "ReportOutput",
+                 "EntryDecision", "LoginPlan", "NarrativeSection",
+                 "SkillMeta", "SkillContent"):
         assert hasattr(c, name), f"contracts 缺少导出: {name}"
 
 
@@ -178,6 +213,33 @@ def test_protocols_are_runtime_checkable():
     assert isinstance(_FakeStore(), Store)
     assert isinstance(_FakeGateKeeper(), GateKeeper)
     assert not isinstance(object(), Store)  # 负向：缺成员不得匹配，检查非空转
+
+
+def test_store_protocol_covers_agent_trace():
+    """§5 契约：append_agent_trace 必须在协议里（M2 agents 写入用），缺它不算 Store。"""
+
+    class _NoAgentTraceStore:
+        async def create_scan(self, target_id, requested_checks): ...
+        async def transition_scan(self, scan_id, event, *, trigger,
+                                  reason=None, phase=None): ...
+        async def get_scan(self, scan_id): ...
+        async def save_approval_request(self, scan_id, req): ...
+        async def get_approval_request(self, scan_id): ...
+        async def fail_scan(self, scan_id, error_ctx): ...
+        async def list_scans(self, states=None): ...
+        async def save_authorization(self, rec): ...
+        async def match_authorizations(self, url): ...
+        async def list_authorizations(self): ...
+        async def revoke_authorization(self, target_pattern): ...
+        async def append_http_trace(self, row): ...
+        async def update_http_trace(self, trace_id, *, status, latency_ms): ...
+        async def save_evidence(self, ev): ...
+        async def upsert_finding(self, f): ...
+        async def get_findings(self, scan_id, statuses=None): ...
+        async def get_trace_timeline(self, scan_id, finding_id=None): ...
+        async def get_finding_chain(self, finding_id): ...
+
+    assert not isinstance(_NoAgentTraceStore(), Store)
 
 
 def test_protocols_reexported():

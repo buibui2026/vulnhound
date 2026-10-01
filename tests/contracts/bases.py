@@ -9,6 +9,7 @@
 """
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 
 import pytest
 
@@ -91,38 +92,173 @@ class LLMClientContractTest(ABC):
 
 
 class StoreContractTest(ABC):
-    """§5 存储接缝契约（tests/contracts/test_store.py 继承）。"""
+    """§5 存储接缝契约（tests/store/test_store.py 继承）。"""
 
     @abstractmethod
-    def make_sut(self) -> Store: ...
+    async def make_sut(self) -> Store: ...
+    # 返回已就绪（已打开）的 Store；close_sut 负责释放（含连接线程）。
 
-    def test_transition_atomic(self):
+    @abstractmethod
+    async def close_sut(self, sut: Store) -> None: ...
+
+    async def test_transition_atomic(self):
         """transition_scan 内部同事务写 scan_events（不变量 B，迁移原子性）。"""
-        pytest.skip("实现未注册")
+        from vulnhound.contracts.errors import IllegalTransition
+        from vulnhound.contracts.state import ScanEvent, ScanState
 
-    def test_http_trace_first(self):
-        """trace 先行：发包前 http_trace 已落库并可取回 trace_id（时间线顺序可断言）。"""
-        pytest.skip("实现未注册")
+        sut = await self.make_sut()
+        try:
+            row = await sut.create_scan("http://t/", requested_checks=["c1"])
+            out = await sut.transition_scan(row.id, ScanEvent.SUBMIT, trigger="contract")
+            assert out.state is ScanState.AWAITING_APPROVAL
+            tv = await sut.get_trace_timeline(row.id)
+            assert len(tv.events) == 1 and tv.events[0].to_state is ScanState.AWAITING_APPROVAL
+            with pytest.raises(IllegalTransition):  # 非法组合拒绝
+                await sut.transition_scan(row.id, ScanEvent.COMPLETE, trigger="contract")
+            tv2 = await sut.get_trace_timeline(row.id)
+            assert len(tv2.events) == 1  # 回滚零残留
+            assert (await sut.get_scan(row.id)).state is ScanState.AWAITING_APPROVAL
+        finally:
+            await self.close_sut(sut)
 
-    def test_query_views_correct(self):
+    async def test_http_trace_first(self):
+        """trace 先行：append 即得 trace_id（status 未回填），发包后回填结果。"""
+        from datetime import UTC, datetime
+
+        from vulnhound.contracts.rows import HttpTraceRow
+
+        sut = await self.make_sut()
+        try:
+            row = await sut.create_scan("http://t/", requested_checks=[])
+            tid = await sut.append_http_trace(HttpTraceRow(
+                id="", scan_id=row.id, method="GET", url="http://t/a",
+                status=None, latency_ms=None, initiator="probe",
+                finding_id=None, ts=datetime.now(UTC),
+            ))
+            assert tid, "append 必须返回 trace_id"
+            tv = await sut.get_trace_timeline(row.id)
+            assert [t.id for t in tv.http_traces] == [tid]
+            assert tv.http_traces[0].status is None  # 先落库：此刻还没有响应
+            await sut.update_http_trace(tid, status=200, latency_ms=1.5)
+            tv2 = await sut.get_trace_timeline(row.id)
+            assert tv2.http_traces[0].status == 200
+            assert tv2.http_traces[0].latency_ms == 1.5
+        finally:
+            await self.close_sut(sut)
+
+    async def test_query_views_correct(self):
         """视图正确：get_trace_timeline / get_finding_chain 与落库行一致。"""
-        pytest.skip("实现未注册")
+        from datetime import UTC, datetime
+
+        from vulnhound.contracts.results import Evidence, Finding
+        from vulnhound.contracts.rows import HttpTraceRow
+
+        sut = await self.make_sut()
+        try:
+            row = await sut.create_scan("http://t/", requested_checks=[])
+            await sut.append_http_trace(HttpTraceRow(
+                id="tr1", scan_id=row.id, method="GET", url="http://t/f1",
+                status=200, latency_ms=2.0, initiator="detector:c1",
+                finding_id="f1", ts=datetime.now(UTC),
+            ))
+            await sut.upsert_finding(Finding(
+                id="f1", scan_id=row.id, check_id="c1", entry_id="http://t/f1",
+                severity="high", cwe="CWE-79", status="confirmed",
+                triage_reason="r",
+            ))
+            await sut.save_evidence("f1", Evidence(
+                id="", request_snippet="req", response_snippet="resp",
+                poc_steps=["s1"], http_trace_ids=["tr1"],
+            ))
+            findings = await sut.get_findings(row.id)
+            assert [f.id for f in findings] == ["f1"]
+            chain = await sut.get_finding_chain("f1")
+            assert chain.finding.id == "f1"
+            assert [e.poc_steps for e in chain.evidence] == [["s1"]]
+            assert [t.id for t in chain.http_traces] == ["tr1"]  # 证据链锚点可取回
+            tv = await sut.get_trace_timeline(row.id)
+            assert [t.id for t in tv.http_traces] == ["tr1"]
+        finally:
+            await self.close_sut(sut)
+
+
+@dataclass
+class GateHarness:
+    """门卫契约测试脚手架：gate + 真实 store + 包/顺序记录器。
+
+    events 记录跨层顺序（"trace" = append_http_trace，"packet" = 实际出站），
+    使"先落 trace 后发包"可在共享套件里做严格顺序断言。
+    """
+
+    gate: GateKeeper
+    store: Store
+    packets: list[str]
+    events: list[str]
+
+    async def grant(
+        self, pattern: str = "http://t/*", checks: object = "all"
+    ) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        from vulnhound.contracts.authz import AuthorizationRecord
+
+        await self.store.save_authorization(AuthorizationRecord(
+            target_pattern=pattern, allowed_check_ids=checks,  # type: ignore[arg-type]
+            expires_at=datetime.now(UTC) + timedelta(days=30), approved_by="contract",
+        ))
 
 
 class GateKeeperContractTest(ABC):
-    """§6 出站门卫接缝契约（tests/contracts/test_gatekeeper.py 继承）。"""
+    """§6 出站门卫接缝契约（tests/auth/test_guard.py 继承）。"""
 
     @abstractmethod
-    def make_sut(self) -> GateKeeper: ...
+    async def make_harness(self, *, ci: bool = False) -> GateHarness: ...
 
-    def test_unauthorized_zero_packets(self):
+    @abstractmethod
+    async def close_harness(self, h: GateHarness) -> None: ...
+
+    async def test_unauthorized_zero_packets(self):
         """未授权零发包：allowed=False 时绝不发包。"""
-        pytest.skip("实现未注册")
+        from vulnhound.contracts.authz import OutboundRequest
+        from vulnhound.contracts.errors import AuthorizationDenied
 
-    def test_send_order_fixed(self):
+        h = await self.make_harness()
+        try:
+            with pytest.raises(AuthorizationDenied):
+                await h.gate.send(OutboundRequest(
+                    url="http://unauthorized/x", method="GET", initiator="probe"))
+            assert h.packets == []
+            assert h.events == []  # 零 trace：拒绝路径不落任何痕迹
+        finally:
+            await self.close_harness(h)
+
+    async def test_send_order_fixed(self):
         """顺序断言：查清单 → 校验检测项 → 限速 → 先落 http_trace → 发包。"""
-        pytest.skip("实现未注册")
+        from vulnhound.contracts.authz import OutboundRequest
 
-    def test_ci_mode_rejects_without_interaction(self):
+        h = await self.make_harness()
+        try:
+            await h.grant()
+            resp = await h.gate.send(OutboundRequest(
+                url="http://t/a", method="GET", initiator="probe", scan_id="s0"))
+            assert resp.status == 200
+            assert h.events == ["trace", "packet"]  # 不变量 D：先落 trace 再发包
+            tv = await h.store.get_trace_timeline("s0")
+            assert tv.http_traces and tv.http_traces[0].status == 200  # 回填
+        finally:
+            await self.close_harness(h)
+
+    async def test_ci_mode_rejects_without_interaction(self):
         """CI 模式不交互直接拒（fail-closed）。"""
-        pytest.skip("实现未注册")
+        from vulnhound.contracts.authz import OutboundRequest
+        from vulnhound.contracts.errors import AuthorizationDenied
+
+        h = await self.make_harness(ci=True)
+        try:
+            with pytest.raises(AuthorizationDenied) as ei:
+                await h.gate.send(OutboundRequest(
+                    url="http://t/a", method="GET", initiator="probe"))
+            assert ei.value.reason == "ci_mode"
+            assert h.packets == []
+        finally:
+            await self.close_harness(h)

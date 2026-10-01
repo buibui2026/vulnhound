@@ -51,11 +51,16 @@ flowchart LR
 
 - SKILL.md：YAML frontmatter（name/description 必填）+ markdown 正文；可选 `scripts/`、`references/` 子目录。
 - 输出：SkillMeta（索引项）与 SkillContent（全文），供 agents 消费。
+- `read_role_overrides(project_root)`：`.vh/agents.yaml` 的唯一解析点（agents 的角色覆写与本模块的 RoleMounts 共用）。
 
 ## 依赖
 
 - 依赖：无核心依赖（git/文件系统操作）。
-- 被依赖：`agents`（索引+加载）、`service`（管理用例）。
+- 被依赖：`agents`（索引+加载+角色覆写）、`service`（管理用例）。
+
+> **出站边界说明**：安装期的 `git clone`（用户显式发起的 `POST /skills`）属
+> 用户操作信任模型（同 MCP server 挂载确认），不经扫描流量的 GateKeeper；
+> 运行期对扫描目标的一切出站仍必经门卫。
 
 ## 错误处理
 

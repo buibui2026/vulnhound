@@ -1,0 +1,93 @@
+# VulnHound 扫描报告 · {{ data.overview.scan_id }}
+
+> 生成时间 {{ data.generated_at.isoformat() }} · 数据与模板分离，叙事可降级。
+
+## 1. 概览
+
+| 项 | 值 |
+|---|---|
+| 目标 | {{ data.overview.target }} |
+| 状态 | {{ data.overview.state.value }} |
+| 时间窗 | {{ data.overview.created_at.isoformat() }} → {{ data.overview.completed_at.isoformat() if data.overview.completed_at else "-" }} |
+| 出站请求数 | {{ data.overview.request_count }} |
+| 状态分布 | {% for s, n in data.overview.findings_by_status.items() %}{{ s }}={{ n }} {% endfor %}|
+
+**风险分布（confirmed）**：{% for sev, n in severity_pairs %}**{{ sev }}×{{ n }}** {% else %}无 confirmed 发现{% endfor %}
+
+## 2. 风险总览（按严重度）
+
+{% for d in data.confirmed %}
+- [{{ d.finding.severity }}] {{ d.check.name if d.check else d.finding.check_id }} — `{{ d.finding.id }}`（入口：{{ d.finding.entry_id }}）
+{% else %}
+- 无 confirmed 发现
+{% endfor %}
+
+## 3. 漏洞详情
+
+{% for d in data.confirmed %}
+### 3.{{ loop.index }} {{ d.check.name if d.check else d.finding.check_id }}（{{ d.finding.severity }}）
+
+- Finding ID：`{{ d.finding.id }}`
+- CWE：{{ (d.check.cwe if d.check and d.check.cwe else d.finding.cwe) or "-" }}
+- 检测项：{{ d.finding.check_id }}{% if not d.check %}（vulndb 无该条目，文案缺失）{% endif %}
+
+#### 证据链
+
+{% for ev in d.evidence %}
+- 请求：`{{ ev.request_snippet }}`
+- 响应：`{{ ev.response_snippet }}`
+- trace 锚点：{{ ev.http_trace_ids | join(", ") }}
+{% else %}
+- （无证据——不应出现在 confirmed，请上报）
+{% endfor %}
+
+#### 复现步骤（POC）
+
+{% for step in d.poc_steps %}
+{{ loop.index }}. {{ step }}
+{% else %}
+（无）
+{% endfor %}
+
+#### 修复建议
+
+{{ d.check.remediation if d.check else "（vulndb 未提供修复文案）" }}
+{% if d.check and d.check.references %}
+
+参考：{% for r in d.check.references %}{{ r }} {% endfor %}
+{% endif %}
+
+#### 判定理由（Triage）
+
+{{ d.finding.triage_reason or "-" }}
+
+#### 风险叙事（Report Agent）
+
+{{ d.narrative if d.narrative else no_narrative }}
+
+{% endfor %}
+## 4. 附录
+
+### 4.1 未授权未执行的检测项（透明性）
+
+{% for c in data.skipped_checks %}
+- {{ c }}
+{% else %}
+- （无——请求的检测项均获授权）
+{% endfor %}
+
+### 4.2 needs_review 清单
+
+{% for d in data.needs_review %}
+- `{{ d.finding.id }}` · {{ d.finding.check_id }} · {{ d.finding.severity }} — {{ d.finding.triage_reason or "-" }}
+{% else %}
+- （无）
+{% endfor %}
+
+### 4.3 完整 trace 索引
+
+| # | 方法 | URL | 状态 | 延迟(ms) | 发起者 | trace id |
+|---|---|---|---|---|---|---|
+{% for t in data.trace_index %}
+| {{ loop.index }} | {{ t.method }} | {{ t.url }} | {{ t.status if t.status is not none else "-" }} | {{ "%.1f" | format(t.latency_ms or 0) }} | {{ t.initiator }} | `{{ t.id }}` |
+{% endfor %}

@@ -1,6 +1,7 @@
-"""scan 路由：创建/快照/审批/trace。"""
+"""scan 路由：创建/快照/生命周期操作/审批/trace。"""
 
 from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse
 
 from vulnhound.contracts.authz import ApprovalDecision
 from vulnhound.contracts.service_io import (
@@ -21,9 +22,7 @@ async def start_scan(req: StartScanRequest, request: Request) -> ScanRef:
 
 @router.get("", response_model=list[ScanSnapshot])
 async def list_scans(request: Request) -> list[ScanSnapshot]:
-    svc = request.app.state.scan_service
-    rows = await request.app.state.store.list_scans()
-    return [await svc.get_scan(r.id) for r in rows]
+    return await request.app.state.scan_service.list_scans()
 
 
 @router.get("/{scan_id}", response_model=ScanSnapshot)
@@ -41,13 +40,40 @@ async def approve(scan_id: str, decision: ApprovalDecision, request: Request) ->
     return await request.app.state.scan_service.approve(scan_id, decision)
 
 
-@router.post("/{scan_id}/cancel", response_model=ScanRef)
-async def cancel(scan_id: str, request: Request) -> ScanRef:
-    row = await request.app.state.runner.cancel(scan_id)
-    return ScanRef(scan_id=row.id, state=row.state)
+@router.post("/{scan_id}/pause", response_model=ScanSnapshot)
+async def pause(scan_id: str, request: Request) -> ScanSnapshot:
+    return await request.app.state.scan_service.pause(scan_id)
+
+
+@router.post("/{scan_id}/resume", response_model=ScanSnapshot)
+async def resume(scan_id: str, request: Request) -> ScanSnapshot:
+    return await request.app.state.scan_service.resume(scan_id)
+
+
+@router.post("/{scan_id}/cancel", response_model=ScanSnapshot)
+async def cancel(scan_id: str, request: Request) -> ScanSnapshot:
+    return await request.app.state.scan_service.cancel(scan_id)
+
+
+@router.post("/{scan_id}/retry", response_model=ScanSnapshot)
+async def retry(scan_id: str, request: Request) -> ScanSnapshot:
+    return await request.app.state.scan_service.retry(scan_id)
+
+
+@router.post("/{scan_id}/retest", status_code=202, response_model=ScanRef)
+async def retest(scan_id: str, request: Request) -> ScanRef:
+    return await request.app.state.scan_service.retest(scan_id)
+
+
+@router.get("/{scan_id}/report")
+async def get_report(scan_id: str, request: Request,
+                     format: str = "md") -> FileResponse:
+    path = await request.app.state.runtime.report_service.render(
+        scan_id, fmt=format)
+    return FileResponse(path, media_type={
+        "md": "text/markdown", "html": "text/html"}[format])
 
 
 @router.get("/{scan_id}/trace", response_model=TraceView)
-async def get_trace(scan_id: str, request: Request,
-                    finding_id: str | None = None) -> TraceView:
-    return await request.app.state.scan_service.get_trace(scan_id, finding_id)
+async def get_trace(scan_id: str, request: Request) -> TraceView:
+    return await request.app.state.scan_service.get_trace(scan_id)

@@ -11,6 +11,8 @@ from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState, next_phas
     (ScanState.AWAITING_APPROVAL, ScanEvent.REJECT, ScanState.REJECTED),
     (ScanState.AUTHORIZED, ScanEvent.SCHEDULE, ScanState.RUNNING),
     (ScanState.RUNNING, ScanEvent.PHASE_DONE, ScanState.RUNNING),        # phase 推进，状态不变
+    (ScanState.RETESTING, ScanEvent.PHASE_DONE, ScanState.RETESTING),   # 复测同样逐 phase 推进
+    (ScanState.RETESTING, ScanEvent.FAIL, ScanState.FAILED),            # 复测失败可 retry（failed→running）
     (ScanState.RUNNING, ScanEvent.COMPLETE, ScanState.COMPLETED),
     (ScanState.RUNNING, ScanEvent.FAIL, ScanState.FAILED),
     (ScanState.RUNNING, ScanEvent.PAUSE, ScanState.PAUSED),

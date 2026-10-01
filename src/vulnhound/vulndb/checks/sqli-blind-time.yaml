@@ -1,0 +1,20 @@
+# SQL 注入（时间盲注）：无报错回显时用 SLEEP/BENCHMARK 延时侧信道探测
+id: sqli-blind-time
+name: SQL注入（时间盲注）
+severity: high
+cwe: CWE-89
+applies_to: [query_param, form_field]
+payloads:
+  - "1' AND SLEEP(5)-- -"
+  - "1' AND (SELECT SLEEP(5))-- -"
+  - "1' AND BENCHMARK(5000000, SHA1('vh'))-- -"
+  - "1; WAITFOR DELAY '0:0:5'--"
+detector: detectors.sqli.TimeBasedDetector
+verifier: verifiers.sqli.TimeBasedVerifier
+remediation: |
+  与报错型同源：参数化查询/ORM 是根治手段；
+  时间盲注不依赖报错回显，输入白名单校验同样必要；
+  为数据库操作设置合理超时上限。
+references:
+  - https://owasp.org/www-community/attacks/Blind_SQL_Injection
+  - https://cwe.mitre.org/data/definitions/89.html

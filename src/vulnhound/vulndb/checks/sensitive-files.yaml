@@ -1,0 +1,25 @@
+# 敏感信息泄露：字典 GET + （状态码 + 内容指纹）双判定；setup.php 兼容 DVWA 等重装页
+id: sensitive-files
+name: 敏感信息泄露
+severity: medium
+cwe: CWE-200
+applies_to: [url]
+payloads:
+  - .git/HEAD
+  - .git/config
+  - .env
+  - .env.bak
+  - phpinfo.php
+  - setup.php
+  - server-status
+  - backup.sql
+  - db.sql
+detector: detectors.sensitive.SensitiveFilesDetector
+verifier: verifiers.sensitive.SensitiveFilesVerifier
+remediation: |
+  删除或移出 Web 根目录的版本库/配置/备份文件（.git、.env、*.sql 等）；
+  关闭调试/信息页（phpinfo、server-status）与未加访问控制的重装页；
+  对静态目录禁用目录列举，部署层拦截常见探测路径。
+references:
+  - https://owasp.org/www-project-web-security-testing-guide/
+  - https://cwe.mitre.org/data/definitions/200.html

@@ -6,6 +6,7 @@
 
 import asyncio
 import json
+import sqlite3
 import uuid
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -19,7 +20,7 @@ from vulnhound.contracts.authz import (
     AuthorizationRecord,
     Scope,
 )
-from vulnhound.contracts.errors import ScanNotFound
+from vulnhound.contracts.errors import ScanNotFound, StoreCorrupted
 from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import (
     AgentTraceRow,
@@ -29,7 +30,7 @@ from vulnhound.contracts.rows import (
 )
 from vulnhound.contracts.service_io import FindingChain, TraceView
 from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState, next_state
-from vulnhound.store.migrations import SCHEMA_V1
+from vulnhound.store.migrations import migrate
 
 
 def _now() -> str:
@@ -65,6 +66,7 @@ def _scan_row(row: aiosqlite.Row) -> ScanRow:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         error_ctx=row["error_ctx"],
+        requested_checks=json.loads(row["requested_checks_json"] or "[]"),
     )
 
 
@@ -79,12 +81,33 @@ class SqliteStore:
     # —— lifecycle ——
     async def __aenter__(self) -> Self:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = await aiosqlite.connect(self._db_path, isolation_level=None)
-        self._db.row_factory = aiosqlite.Row
-        await self._db.execute("PRAGMA journal_mode=WAL")
-        await self._db.execute("PRAGMA foreign_keys=ON")
-        await self._db.executescript(SCHEMA_V1)
+        db: aiosqlite.Connection | None = None
+        try:
+            db = await aiosqlite.connect(self._db_path, isolation_level=None)
+            db.row_factory = aiosqlite.Row
+            await db.execute("PRAGMA journal_mode=WAL")
+            await db.execute("PRAGMA foreign_keys=ON")
+            await migrate(db, self._db_path)
+        except sqlite3.DatabaseError as e:
+            await self._close(db)
+            raise StoreCorrupted(
+                f"存储库无法打开（{e}）；恢复路径：确认 {self._db_path} 是本工具创建的库，"
+                "损坏时备份或删除后重试"
+            ) from e
+        except BaseException:
+            # 不留泄漏连接：aiosqlite 工作线程非 daemon，泄漏即进程挂死
+            await self._close(db)
+            raise
+        self._db = db
         return self
+
+    @staticmethod
+    async def _close(db: aiosqlite.Connection | None) -> None:
+        if db is not None:
+            try:
+                await db.close()
+            except sqlite3.Error:
+                pass  # 关闭失败只能放弃：连接线程随进程退出
 
     async def __aexit__(self, *exc) -> None:
         if self._db is not None:
@@ -113,7 +136,8 @@ class SqliteStore:
                  json.dumps(requested_checks), ts, ts),
             )
         return ScanRow(id=scan_id, target_id=target_id, state=ScanState.CREATED,
-                       phase=None, created_at=_dt(ts), updated_at=_dt(ts))
+                       phase=None, created_at=_dt(ts), updated_at=_dt(ts),
+                       requested_checks=requested_checks)
 
     async def transition_scan(
         self,
@@ -154,10 +178,8 @@ class SqliteStore:
                 if self.db.in_transaction:
                     await self.db.execute("ROLLBACK")
                 raise
-        return ScanRow(
-            id=scan_id, target_id=row["target_id"], state=target, phase=new_phase,
-            created_at=_dt(row["created_at"]), updated_at=_dt(ts),
-            error_ctx=row["error_ctx"],
+        return _scan_row(row).model_copy(
+            update={"state": target, "phase": new_phase, "updated_at": _dt(ts)}
         )
 
     async def get_scan(self, scan_id: str) -> ScanRow:
@@ -207,11 +229,8 @@ class SqliteStore:
                 if self.db.in_transaction:
                     await self.db.execute("ROLLBACK")
                 raise
-        return ScanRow(
-            id=scan_id, target_id=row["target_id"], state=target,
-            phase=ScanPhase(row["phase"]) if row["phase"] else None,
-            created_at=_dt(row["created_at"]), updated_at=_dt(ts),
-            error_ctx=error_ctx,
+        return _scan_row(row).model_copy(
+            update={"state": target, "updated_at": _dt(ts), "error_ctx": error_ctx}
         )
 
     async def list_scans(self, states: list[ScanState] | None = None) -> list[ScanRow]:

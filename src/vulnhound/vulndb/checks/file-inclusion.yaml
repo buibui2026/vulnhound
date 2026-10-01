@@ -1,0 +1,22 @@
+# 文件包含/路径穿越：读已知系统文件，按内容特征（passwd/hosts/boot.ini）判定
+id: file-inclusion
+name: 本地文件包含 / 路径穿越
+severity: high
+cwe: CWE-98
+applies_to: [query_param, form_field]
+payloads:
+  - "../../../../etc/passwd"
+  - "/etc/passwd"
+  - "....//....//....//....//etc/passwd"
+  - "php://filter/resource=/etc/passwd"
+  - "../../../../etc/hosts"
+  - "../../../../boot.ini"
+detector: detectors.fileinc.FileInclusionDetector
+verifier: verifiers.fileinc.FileInclusionVerifier
+remediation: |
+  文件路径参数改为白名单映射，禁止接受用户提供的相对/绝对路径；
+  过滤 ../ 、..\\ 与流协议（php:// 等）等穿越序列；
+  将可包含文件限制在固定目录内并关闭不必要的协议包装器。
+references:
+  - https://owasp.org/www-community/attacks/Path_Traversal
+  - https://cwe.mitre.org/data/definitions/98.html

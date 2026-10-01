@@ -30,6 +30,11 @@ class Tool(Protocol):
 | `submit_triage(finding_id, verdict, reason)` | safe | Triage 专属提交判定 |
 | ~~bash~~ | — | **MVP 不提供**（安全底线，二期评估带审批版本） |
 
+> **B 线实现发现的契约缺口（M1 汇合时对齐）**：`OutboundRequest`（docs/contracts/01 §3）
+> 尚无 `headers` / `body` 字段，`GateKeeper.send` 也未透传它们——因此 MVP 的
+> `http_request` schema 仅收 `method`/`url`。Attack 角色定制 payload 落地（M3）前，
+> 需 C 线 owner 扩展 `OutboundRequest` 并同步双方契约测试。
+
 ## 权限三档执行策略
 
 | 档位 | 校验 |

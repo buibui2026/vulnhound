@@ -11,6 +11,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "fastapi>=0.142.2",
     "httpx>=0.28.1",
+    "jinja2>=3.1.6",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
     "pyyaml>=6.0.3",
@@ -47,13 +48,63 @@ include = ["src"]
 [tool.importlinter]
 root_packages = ["vulnhound"]
 
+# M1 汇合终版：分层单向 + 关键互不可见（forbidden）
 [[tool.importlinter.contracts]]
 name = "分层单向依赖"
 type = "layers"
-layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
+layers = [
+    "vulnhound.api",
+    "vulnhound.service",
+    "vulnhound.orchestrator",
+    "vulnhound.engine",
+    "vulnhound.agents",
+    "vulnhound.report",
+    "vulnhound.tools",
+    "vulnhound.mcp",
+    "vulnhound.skills",
+    "vulnhound.auth",
+    "vulnhound.store",
+]
 
 [[tool.importlinter.contracts]]
 name = "contracts 零依赖"
 type = "forbidden"
 source_modules = ["vulnhound.contracts"]
-forbidden_modules = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
+forbidden_modules = [
+    "vulnhound.api", "vulnhound.service", "vulnhound.orchestrator",
+    "vulnhound.engine", "vulnhound.agents", "vulnhound.report",
+    "vulnhound.tools", "vulnhound.mcp", "vulnhound.skills",
+    "vulnhound.auth", "vulnhound.store", "vulnhound.vulndb",
+]
+
+[[tool.importlinter.contracts]]
+name = "engine 只依赖 contracts（不 import agents/工具/auth/store）"
+type = "forbidden"
+source_modules = ["vulnhound.engine"]
+forbidden_modules = [
+    "vulnhound.api", "vulnhound.service", "vulnhound.orchestrator",
+    "vulnhound.auth", "vulnhound.store", "vulnhound.agents",
+    "vulnhound.tools", "vulnhound.mcp", "vulnhound.skills",
+    "vulnhound.report", "vulnhound.vulndb",
+]
+
+[[tool.importlinter.contracts]]
+name = "agents 不依赖 engine/vulndb（两子系统只经 orchestrator 汇合）"
+type = "forbidden"
+source_modules = ["vulnhound.agents"]
+forbidden_modules = [
+    "vulnhound.engine", "vulnhound.vulndb",
+    "vulnhound.api", "vulnhound.service", "vulnhound.orchestrator",
+    "vulnhound.auth", "vulnhound.store", "vulnhound.report", "vulnhound.mcp",
+]
+
+[[tool.importlinter.contracts]]
+name = "vulndb 只依赖 contracts（入口点字符串经 registry 动态解析）"
+type = "forbidden"
+source_modules = ["vulnhound.vulndb"]
+forbidden_modules = [
+    "vulnhound.api", "vulnhound.service", "vulnhound.orchestrator",
+    "vulnhound.auth", "vulnhound.store", "vulnhound.agents",
+    "vulnhound.tools", "vulnhound.mcp", "vulnhound.skills",
+    "vulnhound.report", "vulnhound.engine",
+]

@@ -1,0 +1,49 @@
+# VulnHound 扫描报告 · d2af161a3de4
+
+> 生成时间 2026-10-01T02:40:56.294612+00:00 · 数据与模板分离，叙事可降级。
+
+## 1. 概览
+
+| 项 | 值 |
+|---|---|
+| 目标 | http://localhost:8080/ |
+| 状态 | running |
+| 时间窗 | 2026-10-01T02:40:54.475250+00:00 → 2026-10-01T02:40:56.293444+00:00 |
+| 出站请求数 | 14 |
+| 状态分布 | needs_review=1 |
+
+**风险分布（confirmed）**：无 confirmed 发现
+## 2. 风险总览（按严重度）
+
+- 无 confirmed 发现
+
+## 3. 漏洞详情
+
+## 4. 附录
+
+### 4.1 未授权未执行的检测项（透明性）
+
+- （无——请求的检测项均获授权）
+
+### 4.2 needs_review 清单
+
+- `d2af161a3de4:e0:sensitive-files:-:12ea8817` · sensitive-files · medium — LLM 未配置：M1 降级研判
+
+### 4.3 完整 trace 索引
+
+| # | 方法 | URL | 状态 | 延迟(ms) | 发起者 | trace id |
+|---|---|---|---|---|---|---|
+| 1 | GET | http://localhost:8080/ | 302 | 10.3 | probe | `ab686fe18e8d` |
+| 2 | GET | http://localhost:8080/ | 302 | 9.0 | crawler | `9f3abe555eda` |
+| 3 | GET | http://localhost:8080/login.php | 200 | 15.8 | crawler | `1d2a76e81253` |
+| 4 | GET | http://localhost:8080/login.php | 200 | 15.6 | baseline | `9b5fd6337706` |
+| 5 | GET | http://localhost:8080/.git/HEAD | 404 | 6.5 | detector:sensitive-files | `6b0e0115a577` |
+| 6 | GET | http://localhost:8080/.git/config | 404 | 7.9 | detector:sensitive-files | `83dbf84b9c50` |
+| 7 | GET | http://localhost:8080/.env | 404 | 8.2 | detector:sensitive-files | `6dc0a5594c7d` |
+| 8 | GET | http://localhost:8080/.env.bak | 404 | 8.2 | detector:sensitive-files | `7973da15129a` |
+| 9 | GET | http://localhost:8080/phpinfo.php | 302 | 10.0 | detector:sensitive-files | `e195de67f24b` |
+| 10 | GET | http://localhost:8080/setup.php | 200 | 13.3 | detector:sensitive-files | `730f568f5b61` |
+| 11 | GET | http://localhost:8080/server-status | 403 | 8.8 | detector:sensitive-files | `40e4e98a702d` |
+| 12 | GET | http://localhost:8080/backup.sql | 404 | 8.9 | detector:sensitive-files | `89eabf9e9ecb` |
+| 13 | GET | http://localhost:8080/db.sql | 404 | 8.5 | detector:sensitive-files | `61ecd7144001` |
+| 14 | GET | http://localhost:8080/setup.php | 200 | 10.8 | detector:sensitive-files | `9bbdba9a35eb` |

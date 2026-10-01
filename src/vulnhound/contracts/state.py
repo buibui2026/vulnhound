@@ -62,6 +62,8 @@ _TRANSITIONS: dict[tuple[ScanState, ScanEvent], ScanState] = {
     (ScanState.AWAITING_APPROVAL, ScanEvent.REJECT): ScanState.REJECTED,
     (ScanState.AUTHORIZED, ScanEvent.SCHEDULE): ScanState.RUNNING,
     (ScanState.RUNNING, ScanEvent.PHASE_DONE): ScanState.RUNNING,  # phase 推进，状态不变
+    (ScanState.RETESTING, ScanEvent.PHASE_DONE): ScanState.RETESTING,  # 复测逐 phase 推进
+    (ScanState.RETESTING, ScanEvent.FAIL): ScanState.FAILED,  # 复测失败可走 failed→retry 回路
     (ScanState.RUNNING, ScanEvent.COMPLETE): ScanState.COMPLETED,
     (ScanState.RUNNING, ScanEvent.FAIL): ScanState.FAILED,
     (ScanState.RUNNING, ScanEvent.PAUSE): ScanState.PAUSED,
