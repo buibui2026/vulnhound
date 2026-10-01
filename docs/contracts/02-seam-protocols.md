@@ -125,15 +125,41 @@ class GateKeeper(Protocol):
 
 ```python
 class ScanState(str, Enum):
-    created, awaiting_approval, rejected, authorized, running, \
-    paused, failed, cancelled, completed, retesting = range(10)
+    CREATED = "created"
+    AWAITING_APPROVAL = "awaiting_approval"
+    REJECTED = "rejected"
+    AUTHORIZED = "authorized"
+    RUNNING = "running"
+    PAUSED = "paused"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+    RETESTING = "retesting"
 
 class ScanPhase(str, Enum):
-    recon, crawl, analyze, detect, verify, triage, report = range(7)
+    RECON = "recon"
+    CRAWL = "crawl"
+    ANALYZE = "analyze"
+    DETECT = "detect"
+    VERIFY = "verify"
+    TRIAGE = "triage"
+    REPORT = "report"
 
 class ScanEvent(str, Enum):
-    submit, authorize, approve, reject, schedule, phase_done, fail, retry, \
-    pause, resume, cancel, complete, retest, retest_done = range(14)
+    SUBMIT = "submit"
+    AUTHORIZE = "authorize"
+    APPROVE = "approve"
+    REJECT = "reject"
+    SCHEDULE = "schedule"
+    PHASE_DONE = "phase_done"
+    COMPLETE = "complete"
+    FAIL = "fail"
+    RETRY = "retry"
+    PAUSE = "pause"
+    RESUME = "resume"
+    CANCEL = "cancel"
+    RETEST = "retest"
+    RETEST_DONE = "retest_done"
 
 def next_state(current: ScanState, event: ScanEvent) -> ScanState:
     """纯函数迁移表。非法组合抛 IllegalTransition(current, event)。

@@ -13,6 +13,8 @@ dependencies = [
     "httpx>=0.28.1",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
+    "pyyaml>=6.0.3",
+    "selectolax>=0.4.13",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -52,5 +54,6 @@ layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnh
 
 [[tool.importlinter.contracts]]
 name = "contracts 零依赖"
-type = "independence"
-modules = ["vulnhound.contracts"]
+type = "forbidden"
+source_modules = ["vulnhound.contracts"]
+forbidden_modules = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
