@@ -50,12 +50,13 @@ async def authorized_checks(ctx: ScanContext, task: PhaseTask) -> list:
     """检测项预筛：requested ∩ 授权白名单；限速是节奏不是授权（M3 踩坑修复保留）。"""
     row = await ctx.store.get_scan(task.scan_id)
     requested = set(row.requested_checks or [])
+    root = task.target if task.target.endswith("/") else task.target + "/"
     allowed = []
     for check in ctx.registry.checks():
         if requested and check.id not in requested:
             continue
         decision = await ctx.keeper.check(OutboundRequest(
-            url=ctx.root, method="GET", check_id=check.id,
+            url=root, method="GET", check_id=check.id,
             initiator="scheduler", scan_id=task.scan_id))
         if decision.allowed or decision.deny_reason is DenyReason.RATE_LIMITED:
             allowed.append(check)
