@@ -216,6 +216,20 @@ class AgentTraceRow(BaseModel):
     messages_digest: str; tool_calls: list[str]
     tokens_in: int; tokens_out: int; output_digest: str; ts: datetime
 
+AgentEventType = Literal["task_start", "llm_call", "tool_call", "output", "done"]
+
+class AgentEventRow(BaseModel):           # M6：agent_events 表行（结构化执行流）
+    id: str; scan_id: str; role: str      # agent_traces 只存摘要，本表存决策/参数/结果明细
+    seq: int                              # 同一 scan+role 内递增
+    event_type: AgentEventType
+    ts: datetime
+    payload: dict                         # 形状按 event_type 分形（spec §6）：
+                                          #   task_start={task_json}
+                                          #   llm_call={turn, tokens_in, tokens_out, decision, message_digest}
+                                          #   tool_call={tool_name, permission, args_json, result_json, trace_id}
+                                          #   output={output_json, schema_valid}
+                                          #   done={total_turns, total_tokens, total_tools}
+
 class PluginRegistration(BaseModel):        # M4：plugin_registrations 表行
     kind: Literal["skill", "mcp"]
     name: str

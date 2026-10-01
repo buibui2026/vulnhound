@@ -208,6 +208,27 @@ class StoreContractTest(ABC):
         finally:
             await self.close_sut(sut)
 
+    async def test_agent_events_roundtrip(self):
+        """agent 执行流事件（M6 §6）：append 落库、get 按 role 过滤 + seq 升序。"""
+        sut = await self.make_sut()
+        try:
+            row = await sut.create_scan("http://t/", requested_checks=[])
+            await sut.append_agent_event(row.id, "recon", 1, "task_start",
+                                         {"task_json": {"scan_id": row.id}})
+            await sut.append_agent_event(row.id, "recon", 2, "llm_call",
+                                         {"turn": 1, "decision": "text"})
+            await sut.append_agent_event(row.id, "triage", 1, "task_start",
+                                         {"task_json": {}})
+            events = await sut.get_agent_events(row.id)
+            assert [(e.role, e.seq) for e in events] == [
+                ("recon", 1), ("recon", 2), ("triage", 1)]
+            recon = await sut.get_agent_events(row.id, role="recon")
+            assert [e.seq for e in recon] == [1, 2]
+            assert recon[0].event_type == "task_start"
+            assert recon[0].payload == {"task_json": {"scan_id": row.id}}
+        finally:
+            await self.close_sut(sut)
+
 
 @dataclass
 class GateHarness:

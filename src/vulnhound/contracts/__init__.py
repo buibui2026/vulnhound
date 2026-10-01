@@ -54,7 +54,14 @@ from vulnhound.contracts.protocols import (
     Verifier,
 )
 from vulnhound.contracts.results import Evidence, Finding, Severity
-from vulnhound.contracts.rows import AgentTraceRow, HttpTraceRow, ScanEventRow, ScanRow
+from vulnhound.contracts.rows import (
+    AgentEventRow,
+    AgentEventType,
+    AgentTraceRow,
+    HttpTraceRow,
+    ScanEventRow,
+    ScanRow,
+)
 from vulnhound.contracts.service_io import (
     ApprovalView,
     FindingChain,
@@ -69,6 +76,8 @@ from vulnhound.contracts.tools import Permission, ToolCtx, ToolError, ToolResult
 from vulnhound.contracts.vulndb import CheckDef
 
 __all__ = [
+    "AgentEventRow",
+    "AgentEventType",
     "AgentTraceRow",
     "ApprovalDecision",
     "ApprovalRequest",

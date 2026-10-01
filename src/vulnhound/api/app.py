@@ -9,10 +9,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from vulnhound.api import errors
+from vulnhound.api.routes_agent_events import router as agent_events_router
 from vulnhound.api.routes_authz import router as authz_router
 from vulnhound.api.routes_findings import router as findings_router
 from vulnhound.api.routes_plugins import router as plugins_router
 from vulnhound.api.routes_scans import router as scans_router
+from vulnhound.api.routes_sse import router as sse_router
 from vulnhound.contracts.errors import VulnhoundError
 from vulnhound.service.runtime import UNSET, LLMOption, open_runtime
 
@@ -53,4 +55,6 @@ def create_app(
     app.include_router(authz_router)
     app.include_router(findings_router)
     app.include_router(plugins_router)
+    app.include_router(sse_router)
+    app.include_router(agent_events_router)
     return app
