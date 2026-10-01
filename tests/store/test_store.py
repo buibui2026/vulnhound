@@ -1,15 +1,43 @@
-"""store 契约测试：M0 子集（迁移事务性/授权匹配/trace 先行）。"""
+"""store 契约测试：M0 子集（迁移事务性/授权匹配/trace 先行）+ §5 共享契约套件。"""
 
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
+from tests.contracts.bases import StoreContractTest
 from vulnhound.contracts.authz import AuthorizationRecord
 from vulnhound.contracts.errors import IllegalTransition
 from vulnhound.contracts.protocols import Store
 from vulnhound.contracts.rows import HttpTraceRow
 from vulnhound.contracts.state import ScanEvent, ScanState
 from vulnhound.store.store import SqliteStore
+
+
+class TestSqliteStoreContract(StoreContractTest):
+    """§5 存储接缝共享契约：SqliteStore 实现注册。"""
+
+    def setup_method(self):
+        self._tmpdirs: list[tempfile.TemporaryDirectory[str]] = []
+
+    def teardown_method(self):
+        for td in self._tmpdirs:
+            td.cleanup()
+        self._tmpdirs.clear()
+
+    async def make_sut(self) -> Store:
+        td = tempfile.TemporaryDirectory()
+        self._tmpdirs.append(td)
+        store = SqliteStore(Path(td.name) / "contract.db")
+        await store.__aenter__()
+        return store
+
+    async def close_sut(self, sut: Store) -> None:
+        await sut.__aexit__(None, None, None)  # type: ignore[attr-defined]
+        for td in self._tmpdirs:
+            td.cleanup()
+        self._tmpdirs.clear()
 
 
 @pytest.fixture
