@@ -39,7 +39,7 @@ class AuthorizationMatcher:
                 deny=DenyReason.CI_MODE if ci else DenyReason.UNAUTHORIZED,
             )
         # 取最晚过期者（多条命中时最宽容判定仍受过期与白名单约束）
-        rec = max(hits, key=lambda r: _aware(r.expires_at))
+        rec = max(hits, key=lambda r: _aware(r.expires_at))  # type: ignore[arg-type]
         if _aware(rec.expires_at) <= _aware(now):
             return MatchResult(allowed=False, deny=DenyReason.EXPIRED)
         if not self._check_allowed(rec.allowed_check_ids, check_id):
@@ -58,6 +58,8 @@ class AuthorizationMatcher:
         return check_id in allowed
 
 
-def _aware(dt: datetime) -> datetime:
-    """naive 视为 UTC（ISO 字符串可能不带时区）。"""
+def _aware(dt: datetime | str) -> datetime:
+    """归一为 aware datetime：str 先解析（model_copy 可绕过校验），naive 视为 UTC。"""
+    if isinstance(dt, str):
+        dt = datetime.fromisoformat(dt)
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
