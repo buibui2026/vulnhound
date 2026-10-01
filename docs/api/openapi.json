@@ -192,6 +192,54 @@
         "title": "AuthorizationRecord",
         "type": "object"
       },
+      "CheckView": {
+        "description": "面板漏洞库条目：destructive=目标侧写入型（授权须显式勾选本检测项）。",
+        "properties": {
+          "applies_to": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applies To",
+            "type": "array"
+          },
+          "destructive": {
+            "title": "Destructive",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "severity",
+          "applies_to",
+          "destructive",
+          "enabled"
+        ],
+        "title": "CheckView",
+        "type": "object"
+      },
       "Evidence": {
         "description": "单条取证：请求/响应片段 + 复现步骤 + http_trace 锚点。",
         "properties": {
@@ -458,6 +506,61 @@
         "title": "InstallSkillRequest",
         "type": "object"
       },
+      "LlmStatus": {
+        "description": "connected=配置齐备（VH_LLM_* 三变量全或无）。\n\n不做主动拨测：面板 5s 轮询下持续 ping 网关只会放大故障面，\n真实连通性由 Agent 首轮调用验证。",
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "required": [
+          "connected"
+        ],
+        "title": "LlmStatus",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "description": "POST /auth/login 请求体。",
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
       "MountMcpRequest": {
         "description": "POST /mcps：挂载 stdio MCP server。trusted=显式信任确认（缺省拒）。",
         "properties": {
@@ -483,6 +586,114 @@
           "command"
         ],
         "title": "MountMcpRequest",
+        "type": "object"
+      },
+      "ProbeRequest": {
+        "description": "POST /targets/probe 请求体。",
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ProbeRequest",
+        "type": "object"
+      },
+      "ProbeResult": {
+        "description": "连通性预检结论；不可达时 status=0、server 为空。",
+        "properties": {
+          "latency_ms": {
+            "default": 0.0,
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "server": {
+            "default": "",
+            "title": "Server",
+            "type": "string"
+          },
+          "status": {
+            "default": 0,
+            "title": "Status",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reachable"
+        ],
+        "title": "ProbeResult",
+        "type": "object"
+      },
+      "RoleBudget": {
+        "properties": {
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "max_turns": {
+            "title": "Max Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_turns",
+          "max_tokens"
+        ],
+        "title": "RoleBudget",
+        "type": "object"
+      },
+      "RoleStatus": {
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/RoleBudget"
+          },
+          "degraded": {
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "phase",
+          "budget",
+          "degraded"
+        ],
+        "title": "RoleStatus",
+        "type": "object"
+      },
+      "RuntimeStatus": {
+        "properties": {
+          "llm": {
+            "$ref": "#/components/schemas/LlmStatus"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleStatus"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "llm",
+          "roles"
+        ],
+        "title": "RuntimeStatus",
         "type": "object"
       },
       "ScanEventRow": {
@@ -720,6 +931,42 @@
         "title": "StartScanRequest",
         "type": "object"
       },
+      "TargetView": {
+        "description": "GET /targets 条目：连接状态来自该目标最近一次扫描的结局。",
+        "properties": {
+          "auth_status": {
+            "title": "Auth Status",
+            "type": "string"
+          },
+          "connection_status": {
+            "title": "Connection Status",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "connection_status",
+          "auth_status"
+        ],
+        "title": "TargetView",
+        "type": "object"
+      },
       "TraceView": {
         "description": "GET /scans/{id}/trace 的输出：三类 trace 并列。",
         "properties": {
@@ -806,6 +1053,52 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/auth/login": {
+      "post": {
+        "description": "凭据校验 → 内存 token；未启用或凭据错误一律 401。",
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Login Auth Login Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/authorizations": {
       "get": {
         "operationId": "list__authorizations_get",
@@ -917,6 +1210,31 @@
         "summary": "Revoke",
         "tags": [
           "authorizations"
+        ]
+      }
+    },
+    "/checks": {
+      "get": {
+        "operationId": "list_checks_checks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CheckView"
+                  },
+                  "title": "Response List Checks Checks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Checks",
+        "tags": [
+          "checks"
         ]
       }
     },
@@ -1077,6 +1395,28 @@
         "summary": "Unmount Mcp",
         "tags": [
           "plugins"
+        ]
+      }
+    },
+    "/runtime/status": {
+      "get": {
+        "description": "聚合读（无副作用）：env 三变量 + 角色定义 YAML（含 .vh/agents.yaml 覆写）。",
+        "operationId": "runtime_status_runtime_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Runtime Status",
+        "tags": [
+          "runtime"
         ]
       }
     },
@@ -1691,6 +2031,74 @@
         "summary": "Uninstall Skill",
         "tags": [
           "plugins"
+        ]
+      }
+    },
+    "/targets": {
+      "get": {
+        "description": "目标清单：scans（最近状态）+ authorizations（授权态/有效期）派生。",
+        "operationId": "list_targets_targets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TargetView"
+                  },
+                  "title": "Response List Targets Targets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Targets",
+        "tags": [
+          "targets"
+        ]
+      }
+    },
+    "/targets/probe": {
+      "post": {
+        "description": "连通性预检（GET → 可达/状态/延迟/Server 指纹），trace 全程留痕。",
+        "operationId": "probe_targets_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe",
+        "tags": [
+          "targets"
         ]
       }
     }
