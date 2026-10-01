@@ -366,9 +366,9 @@ notes: ...
 |---|---|---|
 | **M0 骨架+契约 ✅（2026-10-01 完成）** | pyproject + **contracts 包（全部数据类型/六接缝协议/异常）+ 契约测试骨架** + FastAPI 骨架（POST /scans + 审批端点 + authorizations CRUD）+ SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 契约测试套件可运行（暂无实现也红得有意义）；首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
 | **M1 第一条竖切 ✅（2026-10-01 四线汇合完成）** | crawler + sensitive-files 检测器 + 状态机 v1 + Markdown 报告 v1 | 对 DVWA 扫出 ≥1 个 finding；全链路 trace 完整；**无 LLM 也完整** |
-| **M2 Agent Runtime** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
-| **M3 检测器全家桶** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |
-| **M4 MCP + Skill** | MCP stdio client + 工具接入 + skill 安装/加载 + 挂 1 个开源 skill 实测 | 通过 MCP 工具完成一次辅助检测；skill 索引+按需加载生效；拔掉 MCP/skill 系统照常扫 |
+| **M2 Agent Runtime ✅（2026-10-01 合入 f9aef40）** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
+| **M3 检测器全家桶 ✅（2026-10-01 合入 ff5538c，DVWA low 7/7 confirmed）** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |
+| **M4 MCP + Skill ✅（2026-10-01 合入 0731573，真机 9/9 绿）** | MCP stdio client + 工具接入 + skill 安装/加载 + 挂 1 个开源 skill 实测 | 通过 MCP 工具完成一次辅助检测；skill 索引+按需加载生效；拔掉 MCP/skill 系统照常扫 |
 | **M5 收尾** | 多目标并发 + retest + API 全量路由（skills/mcps/trace/report）+ OpenAPI 快照门禁 + HTML 报告 + CI/CD 全绿 + 文档 | 3 目标并发互不干扰；GitHub Actions 集成测试通过；OpenAPI 契约快照零漂移 |
 
 开发机制：
