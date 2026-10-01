@@ -147,7 +147,7 @@ class SqliteStore:
                 )
                 await self.db.execute("COMMIT")
             except Exception:
-                if self._db.in_transaction:
+                if self.db.in_transaction:
                     await self.db.execute("ROLLBACK")
                 raise
         return ScanRow(

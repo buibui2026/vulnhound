@@ -26,7 +26,7 @@ from vulnhound.contracts.engine import (
 )
 from vulnhound.contracts.llm import LLMMessage, LLMResponse
 from vulnhound.contracts.results import Evidence, Finding
-from vulnhound.contracts.rows import AgentTraceRow, HttpTraceRow, ScanRow
+from vulnhound.contracts.rows import HttpTraceRow, ScanRow
 from vulnhound.contracts.service_io import FindingChain, TraceView
 from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState
 from vulnhound.contracts.tools import Permission, ToolCtx, ToolResult

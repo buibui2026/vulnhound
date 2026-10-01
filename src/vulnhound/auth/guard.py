@@ -130,7 +130,7 @@ class AuthGuard:
             target_pattern=req.target.rstrip("/") + "/*",
             scope=req.scope,
             allowed_check_ids=decision.approved_check_ids,
-            expires_at=(datetime.now(UTC) + timedelta(days=decision.ttl_days)).isoformat(),
+            expires_at=datetime.now(UTC) + timedelta(days=decision.ttl_days),
             approved_by="api:approval",
         )
         await self._store.save_authorization(rec)

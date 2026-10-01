@@ -154,7 +154,7 @@ async def test_send_goes_through_token_bucket(tmp_path):
 
     calls: list[str] = []
 
-    async def fake_acquire(self):  # noqa: ANN001
+    async def fake_acquire(self):
         calls.append("acquire")
         return 0
 
