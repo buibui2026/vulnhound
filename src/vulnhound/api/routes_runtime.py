@@ -92,10 +92,18 @@ async def update_llm_config(cfg: LlmConfigInput,
     if not (env.base_url and env.api_key and env.model):
         return {"status": "rejected", "reason": "三字段均必填"}
     _runtime_llm = env
-    # 热更新 executor 的 llm 引用
+    # 热更新 runtime + executor 的 llm 引用
     runtime = getattr(request.app.state, "runtime", None)
-    if runtime and hasattr(runtime, "_llm"):
-        runtime._llm = open_llm_client(env)  # type: ignore[assignment]
+    new_client = open_llm_client(env)
+    if runtime:
+        if hasattr(runtime, "_llm"):
+            runtime._llm = new_client
+        # executor._deps.llm 是 handlers 实际消费的引用
+        executor = getattr(runtime, "scheduler", None)
+        if executor and hasattr(executor, "_executor"):
+            deps = getattr(executor._executor, "_deps", None)
+            if deps is not None:
+                deps.llm = new_client
     return {"status": "ok",
             "base_url": env.base_url,
             "model": env.model,
@@ -108,7 +116,14 @@ async def clear_llm_config(request: Request) -> dict[str, str]:
     global _runtime_llm
     _runtime_llm = None
     runtime = getattr(request.app.state, "runtime", None)
-    if runtime and hasattr(runtime, "_llm"):
-        env_cfg = LLMEnv.from_env()
-        runtime._llm = open_llm_client(env_cfg) if env_cfg else None
+    env_cfg = LLMEnv.from_env()
+    fallback = open_llm_client(env_cfg) if env_cfg else None
+    if runtime:
+        if hasattr(runtime, "_llm"):
+            runtime._llm = fallback
+        executor = getattr(runtime, "scheduler", None)
+        if executor and hasattr(executor, "_executor"):
+            deps = getattr(executor._executor, "_deps", None)
+            if deps is not None:
+                deps.llm = fallback
     return {"status": "cleared"}

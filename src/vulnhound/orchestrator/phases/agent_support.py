@@ -67,6 +67,7 @@ def agent_session(ctx: ScanContext, deps: HandlerDeps,
         skills_index=skills_index,
         trace_sink=deps.store.append_agent_trace,
         skill_loader=skill_loader,
+        event_sink=deps.store.append_agent_event,  # 结构化执行流（M6 §6）
     )
 
 
