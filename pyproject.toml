@@ -56,4 +56,16 @@ layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnh
 name = "contracts 零依赖"
 type = "forbidden"
 source_modules = ["vulnhound.contracts"]
-forbidden_modules = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
+forbidden_modules = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store", "vulnhound.engine", "vulnhound.vulndb"]
+
+[[tool.importlinter.contracts]]
+name = "A线 engine 只依赖 contracts"
+type = "forbidden"
+source_modules = ["vulnhound.engine"]
+forbidden_modules = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store", "vulnhound.agents", "vulnhound.tools", "vulnhound.mcp", "vulnhound.skills", "vulnhound.report", "vulnhound.vulndb"]
+
+[[tool.importlinter.contracts]]
+name = "A线 vulndb 只依赖 contracts"
+type = "forbidden"
+source_modules = ["vulnhound.vulndb"]
+forbidden_modules = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store", "vulnhound.agents", "vulnhound.tools", "vulnhound.mcp", "vulnhound.skills", "vulnhound.report", "vulnhound.engine"]

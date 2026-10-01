@@ -1,0 +1,22 @@
+# SQL 注入（报错型）：payload 触发数据库报错，响应命中方言报错正则集
+id: sqli-error
+name: SQL注入（报错型）
+severity: high
+cwe: CWE-89
+applies_to: [query_param, form_field]
+payloads:
+  - "'"
+  - "1'"
+  - '1"'
+  - "')"
+  - "1' AND '1'='1"
+  - "1' AND '1'='2"
+detector: detectors.sqli.ErrorBasedDetector
+verifier: verifiers.sqli.ErrorBasedVerifier
+remediation: |
+  使用参数化查询或 ORM，禁止拼接 SQL 构造语句；
+  统一数据库异常处理，避免将原始报错信息返回给客户端；
+  最小化数据库账号权限（应用账号不应具备管理权限）。
+references:
+  - https://owasp.org/www-community/attacks/SQL_Injection
+  - https://cwe.mitre.org/data/definitions/89.html

@@ -11,6 +11,7 @@ class Param(BaseModel):
     name: str
     location: Literal["query", "body", "path", "header", "form"]
     value_type: Literal["string", "number", "file", "unknown"] = "unknown"
+    value: str | None = None                   # 表单默认值/隐藏字段（A 线兼容新增）
 
 class Entry(BaseModel):
     """可测入口：一个 URL/表单/上传点/登录口。爬虫产出，全链路用 entry_id 引用。"""
@@ -49,6 +50,8 @@ class CandidateFinding(BaseModel):
     evidence_id: str                          # ← evidence 表
     matched_signal: str                       # 命中信号描述（如"MySQL 报错正则 #3"）
     confidence: Literal["low", "medium", "high"]
+    trigger_request: OutboundRequest | None = None   # 命中时的出站请求快照（A 线兼容新增，验证器重放用）
+    matched_param: str | None = None          # 命中参数名（A 线兼容新增，差异验证变体注入用）
 
 class Verdict(BaseModel):
     """验证结论：验证器复核候选后的低影响判定。"""
@@ -118,6 +121,8 @@ class OutboundRequest(BaseModel):
     check_id: str | None = None
     initiator: str                            # "detector:sqli-error" / "tool:http_request" / "mcp:nmap"
     scan_id: str = ""                         # 关联扫描（trace 归因）
+    body: str | None = None                   # 请求体（A 线兼容新增；form 编码或 multipart 整体文本）
+    content_type: str | None = None           # body 的 Content-Type（A 线兼容新增）
 
 class DenyReason(str, Enum):
     UNAUTHORIZED = "unauthorized"             # 未命中清单

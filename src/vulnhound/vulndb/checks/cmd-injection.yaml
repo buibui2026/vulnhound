@@ -1,0 +1,22 @@
+# 命令注入：多种 shell 语法触发 echo canary，按"回显次数 > 完整 payload 出现次数"判定真执行
+id: cmd-injection
+name: 命令注入
+severity: critical
+cwe: CWE-78
+applies_to: [query_param, form_field]
+payloads:
+  - ";echo {canary}"
+  - "|echo {canary}"
+  - "||echo {canary}"
+  - "&echo {canary}"
+  - "&&echo {canary}"
+  - "`echo {canary}`"
+detector: detectors.cmd.CommandInjectionDetector
+verifier: verifiers.cmd.CommandInjectionVerifier
+remediation: |
+  避免调用 shell 拼接用户输入，改用带参数数组的系统 API；
+  必须使用命令行时对输入做严格白名单校验；
+  以最小权限运行服务进程，缩小命令执行的影响面。
+references:
+  - https://owasp.org/www-community/attacks/Command_Injection
+  - https://cwe.mitre.org/data/definitions/78.html

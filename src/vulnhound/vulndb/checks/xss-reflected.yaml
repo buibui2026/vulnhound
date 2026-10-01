@@ -1,0 +1,21 @@
+# 反射型 XSS：确定性 canary 探测反射位置与编码情况（{canary} 运行时派生替换）
+id: xss-reflected
+name: 反射型 XSS
+severity: medium
+cwe: CWE-79
+applies_to: [query_param, form_field]
+payloads:
+  - "{canary}"
+  - "<b>{canary}</b>"
+  - "\"><b>{canary}</b>"
+  - "'><b>{canary}</b>"
+  - "</textarea><b>{canary}</b>"
+detector: detectors.xss.ReflectedXSSDetector
+verifier: verifiers.xss.ReflectedXSSVerifier
+remediation: |
+  按输出上下文（HTML body/属性/JS）做对应编码；
+  设置 Content-Security-Policy 降低注入影响面；
+  输入侧校验字符白名单，禁止原样回显未编码的用户输入。
+references:
+  - https://owasp.org/www-community/attacks/xss/
+  - https://cwe.mitre.org/data/definitions/79.html

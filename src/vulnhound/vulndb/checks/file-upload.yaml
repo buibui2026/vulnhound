@@ -1,0 +1,17 @@
+# 危险文件上传：探测 .php 上传与执行（destructive——须授权清单显式批准本检测项）
+id: file-upload
+name: 危险文件上传
+severity: critical
+cwe: CWE-434
+applies_to: [upload]
+payloads:
+  - "vh_probe_{canary}.php"
+detector: detectors.upload.FileUploadDetector
+verifier: verifiers.upload.FileUploadVerifier
+remediation: |
+  上传文件扩展名/MIME 白名单校验，拒绝解析型扩展（php/jsp/aspx 等）；
+  上传目录关闭脚本执行权限（静态化/独立存储域）；
+  重命名存储文件、校验文件内容与声称类型一致。
+references:
+  - https://owasp.org/www-community/vulnerabilities/Unrestricted_File_Upload
+  - https://cwe.mitre.org/data/definitions/434.html

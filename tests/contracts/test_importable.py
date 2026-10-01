@@ -3,7 +3,13 @@
 import pytest
 from pydantic import ValidationError
 
-from vulnhound.contracts.authz import AuthorizationRecord, DenyReason, GuardDecision, Scope
+from vulnhound.contracts.authz import (
+    AuthorizationRecord,
+    DenyReason,
+    GuardDecision,
+    OutboundRequest,
+    Scope,
+)
 from vulnhound.contracts.engine import (
     BaselineResponse,
     CandidateFinding,
@@ -93,6 +99,30 @@ def test_authz_record_shape():
 def test_deny_reason_members():
     expected = {"unauthorized", "expired", "check_not_allowed", "ci_mode", "rate_limited"}
     assert {m.value for m in DenyReason} >= expected
+
+
+def test_outbound_request_body_compatible_defaults():
+    """A 线兼容新增（§8 带默认值）：GET 型出站不受影响；POST 型可携带请求体。"""
+    r = OutboundRequest(url="http://t/", method="GET", initiator="probe")
+    assert r.body is None and r.content_type is None
+    posted = OutboundRequest(url="http://t/u", method="POST", initiator="detector:file-upload",
+                             body="a=1", content_type="application/x-www-form-urlencoded")
+    assert posted.body == "a=1"
+
+
+def test_param_and_candidate_a_line_extensions():
+    """A 线兼容新增：Param.value（表单重放）/ CandidateFinding.trigger_request+matched_param。"""
+    p = Param(name="id", location="query")
+    assert p.value is None
+    c = CandidateFinding(id="f1", check_id="sqli-error", entry_id="s1:e1",
+                         evidence_id="ev1", matched_signal="MySQL 正则", confidence="high")
+    assert c.trigger_request is None and c.matched_param is None
+    c2 = CandidateFinding(id="f2", check_id="sqli-error", entry_id="s1:e1",
+                          evidence_id="ev2", matched_signal="MySQL 正则", confidence="high",
+                          matched_param="id",
+                          trigger_request=OutboundRequest(url="http://t/?id=1'", method="GET",
+                                                          initiator="detector:sqli-error"))
+    assert c2.trigger_request.url == "http://t/?id=1'"
 
 
 def test_permission_members():
