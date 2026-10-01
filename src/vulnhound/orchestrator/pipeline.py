@@ -16,6 +16,7 @@ M2 范围（智能层接线，05-agents.md）：
 （候选保持 candidate 状态可重试），重扫即重建。
 """
 
+import logging
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
@@ -53,7 +54,12 @@ from vulnhound.engine.crawler import CrawlConfig, Crawler
 from vulnhound.engine.login import ConfigLoginExecutor, LoginConfig
 from vulnhound.orchestrator.scheduler import PhaseTask
 
+logger = logging.getLogger(__name__)
+
 ReportHook = Callable[[str, Mapping[str, str] | None], Awaitable[Path]]
+AuxProbe = Callable[[str, str], Awaitable[None]]
+"""插件辅助探测钩子（M4）：RECON 相位调用；出站经 GateKeeper（装配层保证），
+实现方为 service 层（orchestrator 不感知 tools/mcp——边界表）。"""
 FindingStatus = Literal["candidate", "verified", "confirmed",
                         "false_positive", "needs_review"]
 
@@ -121,12 +127,14 @@ class ScanPipelineExecutor:
         llm: LLMClient | None = None,
         roles: dict[str, RoleDef] | None = None,
         login: LoginConfig | None = None,
+        aux_probe: AuxProbe | None = None,
     ):
         self._keeper = keeper
         self._store = store
         self._registry = registry
         self._report_hook = report_hook
         self._crawl_config = crawl_config or CrawlConfig()
+        self._aux_probe = aux_probe
         self._sitemaps: dict[str, SiteMap] = {}
         self._candidates: dict[str, list] = {}
         self._llm = llm
@@ -156,6 +164,12 @@ class ScanPipelineExecutor:
                     root, self._login, scan_id=task.scan_id)
                 if session is not None:
                     self._sessions[task.scan_id] = session
+            if self._aux_probe is not None:
+                try:  # 插件辅助动作失败不判扫描失败（可插拔）
+                    await self._aux_probe(task.scan_id, root)
+                except Exception:
+                    logger.warning("插件辅助探测失败（不阻塞扫描）scan=%s",
+                                   task.scan_id, exc_info=True)
         elif task.phase is ScanPhase.CRAWL:
             crawler = Crawler(self._send_for(task.scan_id), config=self._crawl_config)
             self._sitemaps[task.scan_id] = await crawler.crawl(

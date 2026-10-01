@@ -215,6 +215,13 @@ class AgentTraceRow(BaseModel):
     id: str; scan_id: str; role: str
     messages_digest: str; tool_calls: list[str]
     tokens_in: int; tokens_out: int; output_digest: str; ts: datetime
+
+class PluginRegistration(BaseModel):        # M4：plugin_registrations 表行
+    kind: Literal["skill", "mcp"]
+    name: str
+    spec: dict                              # skill:{source} / mcp:{command:[…]}
+    trusted: bool = False                   # 仅 mcp 有意义（挂载信任确认）
+    created_at: datetime | None = None      # store 落库时补齐
 ```
 
 ## 7. 漏洞库（生产者：vulndb）

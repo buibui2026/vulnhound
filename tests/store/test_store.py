@@ -117,3 +117,46 @@ async def test_transition_missing_scan_raises_scan_not_found(store):
 
     with pytest.raises(ScanNotFound):  # 不得被 OperationalError 顶替
         await store.transition_scan("no-such-scan", ScanEvent.SUBMIT, trigger="api")
+
+
+async def test_fail_scan_preserves_approval_request(store):
+    """M0 终审 Important-4：fail_scan 的错误上下文与审批单分字段存，互不覆盖。"""
+    from vulnhound.contracts.authz import ApprovalRequest, Scope
+
+    row = await store.create_scan(target_id="http://t/", requested_checks=["c1"])
+    await store.transition_scan(row.id, ScanEvent.SUBMIT, trigger="api")
+    await store.save_approval_request(row.id, ApprovalRequest(
+        target="http://t/", scope=Scope(), requested_check_ids=["c1"],
+        expires_options=[7, 30],
+    ))
+    await store.transition_scan(row.id, ScanEvent.APPROVE, trigger="api")
+    await store.transition_scan(row.id, ScanEvent.SCHEDULE, trigger="scheduler")
+
+    failed = await store.fail_scan(row.id, "RuntimeError: boom")
+    assert failed.state is ScanState.FAILED
+    assert failed.error_ctx == "RuntimeError: boom"
+    req = await store.get_approval_request(row.id)  # 修复前：ValidationError → 500
+    assert req.target == "http://t/"
+
+
+async def test_v1_db_with_approval_in_error_ctx_migrates(tmp_path):
+    """v1 旧库（审批单存于 error_ctx）升级 v2 时搬迁到 approval_json。"""
+    import json
+    import sqlite3
+
+    db = tmp_path / "v1.db"
+    async with SqliteStore(db) as s:
+        row = await s.create_scan(target_id="http://t/", requested_checks=["c1"])
+    con = sqlite3.connect(db)
+    approval = {"target": "http://t/", "scope": {"exclude_paths": [], "max_rate": 5},
+                "requested_check_ids": ["c1"], "expires_options": [7]}
+    con.execute("UPDATE scans SET error_ctx=? WHERE id=?",
+                (json.dumps(approval), row.id))
+    con.execute("PRAGMA user_version=1")
+    con.commit()
+    con.close()
+
+    async with SqliteStore(db) as s:
+        req = await s.get_approval_request(row.id)
+        assert req.target == "http://t/"
+        assert (await s.get_scan(row.id)).error_ctx is None  # 搬迁后 error_ctx 还原

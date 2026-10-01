@@ -19,7 +19,8 @@ DELETE /mcps/nmap-mcp
 
 - **Transport**：MVP 支持 stdio（任意命令）；SSE / streamable HTTP 二期。
 - **权限映射**：MCP 注解 `readOnlyHint → safe`；**无注解默认 `network`（保守）**。
-- **信任边界（明示）**：MCP server 是黑盒进程，其出站行为**无法逐包过 AuthGuard**——所以挂载 MCP server 本身需要用户确认信任；目标级授权仍对所有内置工具强制。这一层信任模型写入用户文档。
+- **信任边界（明示）**：MCP server 是黑盒进程，其出站行为**无法逐包过 AuthGuard**——所以挂载 MCP server 本身需要用户确认信任（`POST /mcps` 须 `trusted: true`，注册落 `plugin_registrations` 表，进程重启按注册表自动重挂）；目标级授权仍对所有内置工具强制。这一层信任模型写入用户文档。
+- **辅助探测约定（M4 接线）**：探测类 MCP server 提供名为 `http_probe` 的工具（入参 `url/status/server/content_type`）。RECON 相位装配层钩子（`service/runtime._mcp_aux_probe`）经 GateKeeper 抓基线后调用它——**出站唯一**：包由门卫发（`initiator=mcp:http_probe`，trace 可归因），MCP 工具只消费摘要做分析，自身不出站。
 - 挂/摘 MCP server 不影响核心扫描（可插拔）。
 
 ## 模块 DFD
@@ -54,7 +55,8 @@ server 启动失败/超时 → 该 server 工具不入池并告警（不阻塞�
 ## 测试要点
 
 - 用一个 echo 型测试 MCP server 走通 add→list→调用；无注解工具默认 network 的映射测试；server 不可达时扫描照常完成的负向测试。
+- M4 验收：探测型 server（`tests/mcp/probe_server.py`）真机挂载——扫描 trace 含 `mcp:http_probe` initiator 归因；未信任挂载 422；注册持久化跨进程重启重挂（`tests/api/test_api.py`、`tests/integration/test_m4_plugins.py`）。
 
 ## 关联里程碑
 
-M4（stdio client + 挂 1 个真实 MCP 工具完成辅助检测）。
+M4（stdio client + 挂 1 个真实 MCP 工具完成辅助检测）✅。
