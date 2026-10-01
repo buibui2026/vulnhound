@@ -364,7 +364,7 @@ notes: ...
 
 | 里程碑 | 内容 | 验收标准 |
 |---|---|---|
-| **M0 骨架+契约** | pyproject + **contracts 包（全部数据类型/六接缝协议/异常）+ 契约测试骨架** + FastAPI 骨架（POST /scans + 审批端点 + authorizations CRUD）+ SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 契约测试套件可运行（暂无实现也红得有意义）；首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
+| **M0 骨架+契约 ✅（2026-10-01 完成）** | pyproject + **contracts 包（全部数据类型/六接缝协议/异常）+ 契约测试骨架** + FastAPI 骨架（POST /scans + 审批端点 + authorizations CRUD）+ SQLite store + AuthGuard v1（授权清单+审批）+ HTTP client（限速+trace 落库）+ DVWA lab | 契约测试套件可运行（暂无实现也红得有意义）；首扫 DVWA 触发审批；批准后能发包且 http_trace 有记录 |
 | **M1 第一条竖切** | crawler + sensitive-files 检测器 + 状态机 v1 + Markdown 报告 v1 | 对 DVWA 扫出 ≥1 个 finding；全链路 trace 完整；**无 LLM 也完整** |
 | **M2 Agent Runtime** | LLMClient + agent loop + Tool 协议 + Triage/Report agent 接入（Recon 简化版） | triage 有 agent 判定理由落库；拔掉 LLM 配置扫描仍完成（降级验证）；**接入 agent 引擎零改动** |
 | **M3 检测器全家桶** | 注入四件套 + 文件上传 + 各自 verifier + Attack agent 增强 | DVWA low 下 7/7 检测器 confirmed |

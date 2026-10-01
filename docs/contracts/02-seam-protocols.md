@@ -5,12 +5,15 @@
 ## §1 检测器接缝（engine ↔ vulndb）
 
 ```python
+GateSender = Callable[[OutboundRequest], Awaitable[BaselineResponse]]
+# 唯一出站函数类型（包装 GateKeeper，自动限速+trace）
+
 class EngineCtx(BaseModel):
     """检测器运行上下文：检测器只能通过它出站，不能自建 HTTP 客户端。"""
     scan_id: str
     check: CheckDef                          # 本检测器绑定的漏洞定义
-    session: SessionInfo | None              # 登录会话
-    send: "GateSender"                       # 唯一出站函数（包装 GateKeeper，自动限速+trace）
+    session: SessionInfo | None = None       # 登录会话
+    send: GateSender                         # 唯一出站函数（包装 GateKeeper，自动限速+trace）
 
 class Detector(Protocol):
     """一个 vulndb check 的检测逻辑。实现规则：
@@ -71,18 +74,26 @@ class Store(Protocol):
     # —— 扫描 ——
     async def create_scan(self, target_id: str, requested_checks: list[str]) -> ScanRow: ...
     async def transition_scan(self, scan_id: str, event: ScanEvent, *,
-                              trigger: str, reason: str | None) -> ScanRow: ...
+                              trigger: str, reason: str | None = None,
+                              phase: ScanPhase | None = None) -> ScanRow: ...
+                              # phase_done 迁移时同步推进 scan.phase（断点恢复粒度）
     async def get_scan(self, scan_id: str) -> ScanRow: ...
+    async def save_approval_request(self, scan_id: str, req: ApprovalRequest) -> None: ...
+    async def get_approval_request(self, scan_id: str) -> ApprovalRequest: ...
+    async def fail_scan(self, scan_id: str, error_ctx: str) -> ScanRow: ...
     async def list_scans(self, states: list[ScanState] | None = None) -> list[ScanRow]: ...
     # —— 授权（D1）——
     async def save_authorization(self, rec: AuthorizationRecord) -> None: ...
     async def match_authorizations(self, url: str) -> list[AuthorizationRecord]: ...
+    async def list_authorizations(self) -> list[AuthorizationRecord]: ...
     async def revoke_authorization(self, target_pattern: str) -> None: ...
     # —— trace（D2，不变量 D 的落点）——
     async def append_http_trace(self, row: HttpTraceRow) -> str: ...   # 返回 trace_id
+    async def update_http_trace(self, trace_id: str, *, status: int | None,
+                                 latency_ms: float | None) -> None: ...
     async def append_agent_trace(self, row: AgentTraceRow) -> None: ...
     # —— finding / 证据 ——
-    async def save_evidence(self, ev: Evidence) -> str: ...
+    async def save_evidence(self, finding_id: str, ev: Evidence) -> str: ...   # finding_id=外键关联
     async def upsert_finding(self, f: Finding) -> None: ...
     async def get_findings(self, scan_id: str,
                            statuses: list[str] | None = None) -> list[Finding]: ...
@@ -99,7 +110,7 @@ class Store(Protocol):
 ```python
 class GateKeeper(Protocol):
     """全系统唯一出站口。实现 = auth.AuthGuard。"""
-    async def check(self, req: OutboundRequest) -> GuardDecision: ...
+    async def check(self, req: OutboundRequest, *, ci: bool | None = None) -> GuardDecision: ...
     async def send(self, req: OutboundRequest, *,
                    session: SessionInfo | None = None,
                    timeout: float = 30.0) -> BaselineResponse: ...
@@ -114,15 +125,41 @@ class GateKeeper(Protocol):
 
 ```python
 class ScanState(str, Enum):
-    created, awaiting_approval, rejected, authorized, running, \
-    paused, failed, cancelled, completed, retesting = range(10)
+    CREATED = "created"
+    AWAITING_APPROVAL = "awaiting_approval"
+    REJECTED = "rejected"
+    AUTHORIZED = "authorized"
+    RUNNING = "running"
+    PAUSED = "paused"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+    RETESTING = "retesting"
 
 class ScanPhase(str, Enum):
-    recon, crawl, analyze, detect, verify, triage, report = range(7)
+    RECON = "recon"
+    CRAWL = "crawl"
+    ANALYZE = "analyze"
+    DETECT = "detect"
+    VERIFY = "verify"
+    TRIAGE = "triage"
+    REPORT = "report"
 
 class ScanEvent(str, Enum):
-    submit, approve, reject, schedule, phase_done, fail, retry, \
-    pause, resume, cancel, complete, retest, retest_done = range(13)
+    SUBMIT = "submit"
+    AUTHORIZE = "authorize"
+    APPROVE = "approve"
+    REJECT = "reject"
+    SCHEDULE = "schedule"
+    PHASE_DONE = "phase_done"
+    COMPLETE = "complete"
+    FAIL = "fail"
+    RETRY = "retry"
+    PAUSE = "pause"
+    RESUME = "resume"
+    CANCEL = "cancel"
+    RETEST = "retest"
+    RETEST_DONE = "retest_done"
 
 def next_state(current: ScanState, event: ScanEvent) -> ScanState:
     """纯函数迁移表。非法组合抛 IllegalTransition(current, event)。
@@ -135,15 +172,18 @@ def next_phase(current: ScanPhase) -> ScanPhase | None: ...
 
 | 当前状态 | 事件 | 目标状态 |
 |---|---|---|
-| created | submit | awaiting_approval（清单未命中）/ authorized（清单内，由 service 判定后直接 schedule） |
+| created | submit | awaiting_approval（清单未命中，进入人工审批） |
+| created | authorize | authorized（清单内目标直通） |
 | awaiting_approval | approve | authorized |
 | awaiting_approval | reject | rejected（终态） |
 | authorized | schedule | running |
-| running | phase_done（=report） | completed |
-| running | phase_done（其他） | running（phase 推进） |
+| running | phase_done | running（phase 推进，状态不变） |
+| running | complete | completed |
 | running | fail | failed |
 | running | pause | paused |
+| running | cancel | cancelled（终态） |
 | paused | resume | running（回 scan.phase 断点） |
+| paused | cancel | cancelled（终态） |
 | failed | retry | running |
 | failed | cancel | cancelled（终态） |
 | completed | retest | retesting |

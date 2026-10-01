@@ -1,0 +1,5 @@
+services:
+  dvwa:
+    image: vulnerables/web-dvwa:latest
+    ports: ["8080:80"]
+    restart: unless-stopped
