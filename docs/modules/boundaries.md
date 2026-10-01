@@ -78,7 +78,7 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 > 4. 真机验收统一 `make lab-up && VH_LAB=1 uv run pytest tests/integration -v`。
 > 5. 合入顺序不约束完成先后；先完成者先合，后合者负责冲突裁决（以本文件边界表为据）。
 
-## M2 — 智能层接线（LLM 研判/叙事替换降级）
+## M2 — 智能层接线（LLM 研判/叙事替换降级）✅ 已合入 main（f9aef40）
 
 | 项 | 内容 |
 |---|---|
@@ -121,7 +121,7 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 | M1-C | `feature/c-line`（已并归删除） | `.worktrees/c-line`（已清） | 757963b | ✅ 已合入 |
 | M1-D | `feature/d-line`（已并归删除） | `.worktrees/d-line`（已清） | 757963b | ✅ 已合入 |
 | M1 汇合 | `feature/m1-integration`（已并归删除） | 主工作树 | aa41310 | ✅ 合入 main（4da05e2） |
-| **M2** | `feature/m2-agents` | `.worktrees/m2-agents` | 4da05e2 | ⬜ 待开工 |
+| **M2** | `feature/m2-agents`（已并归删除） | `.worktrees/m2-agents`（已清） | 4da05e2 | ✅ 合入 main（f9aef40） |
 | **M3** | `feature/m3-detectors` | `.worktrees/m3-detectors` | 4da05e2 | ⬜ 待开工 |
 | **M4** | `feature/m4-plugins` | `.worktrees/m4-plugins` | 4da05e2 | ⬜ 待开工 |
 
