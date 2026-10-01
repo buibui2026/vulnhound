@@ -349,7 +349,6 @@ class ScanPipelineExecutor:
         self._candidates[task.scan_id] = candidates
 
     async def _verify(self, task: PhaseTask) -> None:
-        send = self._send_for(task.scan_id)
         candidates = self._candidates.get(task.scan_id, [])
         for cand in candidates:
             check = self._registry.get(cand.check_id)
