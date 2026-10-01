@@ -128,3 +128,37 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 > 已删除线分支的完整历史保存在 main 的 merge 提交里（`git log --merges` 可查）。
 > 汇合②（M5）：三线全合后开 `feature/m5-finishing`——多目标并发实测、retest、HTML 报告、
 > OpenAPI 快照门禁、CI/CD 全绿、文档收口。
+
+---
+
+# 全局并行协议（ADR-0001 / 解耦教义，对所有并行窗口生效）
+
+## 文件所有权三列（每张并行卡必带）
+
+| 类别 | 规则 | 本项目实例 |
+|---|---|---|
+| **独占文件** | 只有 owner 线可改 | M2 独占 `orchestrator/phases/analyze.py` |
+| **共享追加面** | 任何线可追加，不可改写他人条目 | `orchestrator/registry.py`、`docs/contracts/*`、`tests/contracts/test_importable.py` |
+| **禁改文件** | 需要改 = 向 owner 提变更请求，串行处理 | 他人禁改 `orchestrator/pipeline.py` 本体、`service/runtime.py`（重构后） |
+
+## 合并顺序协议
+
+1. 先完成先合；后完成**必须先 rebase 再合**（禁止三方手术式融合）。
+2. 契约变更 = 独立小 PR **先行合入 main**，记入 `contracts/CHANGELOG.md`；消费线开工前取契约。
+3. CI 对每线跑 `git merge-tree` 冲突干跑，>0 冲突文件即红。
+4. 融合工艺：权威版本对照重建起步，禁增量标记剥离；提交前冲突标记必须为零。
+
+## 汇合点形态（重构后目标）
+
+```
+orchestrator/phases/{recon,crawl,analyze,detect,verify,triage,report}.py  各自独占
+orchestrator/registry.py        共享追加面（每特性一行注册）
+service/{llm,login,plugins}_wiring.py  各自独占；runtime.py 只组合
+```
+
+新特性接入检验：**新增自己独占的文件 + 一行注册**即可完成；若还需编辑 pipeline/runtime
+本体，说明接缝放错——先改设计再写代码。
+
+> 词汇定义见根目录 [GLOSSARY.md](../../GLOSSARY.md)；完整方法论见
+> [docs/architecture/decoupling-doctrine.md](../architecture/decoupling-doctrine.md)；
+> 决策记录见 [docs/adr/0001](../adr/0001-phase-registry-decoupling.md)。
