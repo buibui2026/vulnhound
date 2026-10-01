@@ -229,9 +229,10 @@ async def test_login_hook_without_config_returns_false(tmp_path):
     calls: list[str] = []
     env = await _env(tmp_path, FakeSite(), calls)
     try:
-        assert await login_hook(_ctx(env), _deps(env), _task()) is False
+        ctx = _ctx(env)
+        assert await login_hook(ctx, _deps(env), _task()) is False
         assert env.spy.initiators == []  # 未产生任何登录流量
-        assert _ctx(env).sessions == {}
+        assert ctx.sessions == {}  # 经 login_hook 的同一 ctx 仍无会话
     finally:
         await env.close()
 

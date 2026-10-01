@@ -36,7 +36,7 @@ def discover_specs() -> list[HandlerSpec]:
     for mod in _load_registration_modules():
         for phase, dotted in getattr(mod, "HANDLERS", []):
             if phase in seen:
-                raise PluginError(f"phase 重复注册: {phase}")
+                raise PluginError(f"phase 重复注册: {phase}（{mod.__name__}）")
             seen.add(phase)
             specs.append(HandlerSpec(phase, dotted))
     return specs

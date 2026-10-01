@@ -43,8 +43,9 @@ class ScanPipelineExecutor:
             crawl_config=crawl_config or CrawlConfig(), login=login)
         self._handlers: dict[ScanPhase, PhaseHandler] = {}
         self._contexts: dict[str, ScanContext] = {}
+        specs = discover_specs()  # 单次发现，两遍共用（免重复扫描注册目录）
         # 两遍式构造：先建"仅 deps"handler，再补 ANALYZE/DETECT/VERIFY 的 crawl 引用——免疫注册顺序
-        for spec in discover_specs():
+        for spec in specs:
             if spec.phase in _CRAWL_REFS:
                 continue  # 第二遍注入 crawl
             cls = _resolve(spec.dotted)
@@ -55,8 +56,12 @@ class ScanPipelineExecutor:
                 self._handlers[spec.phase] = cls(self._deps, fetch=fetch_baseline)
             else:  # CRAWL / REPORT
                 self._handlers[spec.phase] = cls(self._deps)
+        # 完整性预检前置（第一遍后、crawl 注入前）：CRAWL 缺失在此友好报错而非 KeyError
+        missing = set(ScanPhase) - _CRAWL_REFS - set(self._handlers)
+        if missing:
+            raise RuntimeError(f"phase 未注册: {missing}")
         crawl = self._handlers[ScanPhase.CRAWL]
-        for spec in discover_specs():
+        for spec in specs:
             if spec.phase in _CRAWL_REFS:  # 共享 CRAWL 的 sitemap 按需重建
                 self._handlers[spec.phase] = _resolve(spec.dotted)(
                     self._deps, crawl=crawl)

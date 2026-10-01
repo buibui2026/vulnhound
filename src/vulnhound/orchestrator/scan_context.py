@@ -2,20 +2,27 @@
 
 phase 间通信只经此对象（handler 之间不共享可变属性）——
 这是"汇合点内部子接缝"的状态侧。"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from vulnhound.contracts.authz import OutboundRequest
 from vulnhound.contracts.engine import BaselineResponse, SessionInfo, SiteMap
 from vulnhound.contracts.protocols import EngineCtx, GateKeeper, GateSender, Store
 from vulnhound.contracts.vulndb import CheckDef
 
+if TYPE_CHECKING:  # 仅类型期引用（phases.base 运行期 import 本模块，反向不得成环）
+    from vulnhound.orchestrator.phases.base import RegistryLike
+
 
 class ScanContext:
     def __init__(self, *, scan_id: str, target: str, store: Store,
-                 keeper: GateKeeper, registry):
+                 keeper: GateKeeper, registry: RegistryLike):
         self.scan_id = scan_id
         self.target = target
         self.store = store
         self.keeper = keeper
-        self.registry = registry          # RegistryLike（vulndb）
+        self.registry: RegistryLike = registry  # vulndb 结构化视图
         # —— 每 scan 缓存（断点恢复后失配则按需重建，语义沿用现管线）——
         self.sitemaps: dict[str, SiteMap] = {}
         self.candidates: dict[str, list] = {}
