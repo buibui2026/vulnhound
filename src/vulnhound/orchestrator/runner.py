@@ -30,7 +30,17 @@ class ScanRunner:
     # —— 提交与审批 ——
 
     async def submit(self, req: StartScanRequest) -> ScanRow:
-        target = req.targets[0]  # M0 单目标（多目标调度 M5 收尾）
+        """多目标扇出：每 target 一个 scan（GET /scans 即多目标总览）；
+        返回首个为代表（响应契约单 scan_id）。并发上限由调度器统一管。"""
+        first: ScanRow | None = None
+        for target in req.targets:
+            row = await self._submit_one(target, req)
+            if first is None:
+                first = row
+        assert first is not None  # targets 至少 1（契约保证）
+        return first
+
+    async def _submit_one(self, target: str, req: StartScanRequest) -> ScanRow:
         row = await self._store.create_scan(target, requested_checks=req.checks or [])
         decision = await self._keeper.check(OutboundRequest(
             url=target_root(target), method="GET", initiator="probe", scan_id=row.id,

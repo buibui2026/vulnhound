@@ -13,6 +13,17 @@ def _handler(request):
     return httpx.Response(200, text="<html>dvwa</html>")
 
 
+async def _await_state(client, scan_id: str, states: set[str]) -> dict:
+    """轮询直到 scan 进入目标状态集（长任务 202+轮询约定）。"""
+    snap = {}
+    for _ in range(50):
+        snap = (await client.get(f"/scans/{scan_id}")).json()
+        if snap.get("state") in states:
+            break
+        await asyncio.sleep(0.02)
+    return snap
+
+
 @pytest.fixture
 async def client(tmp_path):
     app = create_app(tmp_path / "t.db", http=httpx.AsyncClient(
@@ -70,12 +81,8 @@ async def test_preauthorized_direct_complete(client):
     r = await client.post("/scans", json={"targets": ["http://t/"]})
     assert r.status_code == 202 and r.json()["state"] == "authorized"  # 后台执行
     sid = r.json()["scan_id"]
-    for _ in range(50):
-        st = (await client.get(f"/scans/{sid}")).json()
-        if st["state"] == "completed":
-            break
-        await asyncio.sleep(0.02)
-    assert st["state"] == "completed"
+    st = await _await_state(client, sid, {"completed", "failed"})
+    assert st["state"] == "completed", st
 
 
 async def test_list_scans(client):
@@ -122,11 +129,7 @@ async def _complete_scan(client, target="http://t/"):
         "expires_at": "2099-01-01T00:00:00", "approved_by": "api:test"})
     r = await client.post("/scans", json={"targets": [target]})
     sid = r.json()["scan_id"]
-    for _ in range(50):
-        st = (await client.get(f"/scans/{sid}")).json()
-        if st["state"] in {"completed", "failed"}:
-            break
-        await asyncio.sleep(0.02)
+    st = await _await_state(client, sid, {"completed", "failed"})
     assert st["state"] == "completed", st
     return sid
 

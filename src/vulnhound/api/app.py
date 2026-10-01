@@ -1,4 +1,4 @@
-"""FastAPI 应用工厂：REST 唯一入口（M0 子集路由）。"""
+"""FastAPI 应用工厂：REST 唯一入口（薄壳——组装与业务全在 service 层）。"""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -12,14 +12,8 @@ from vulnhound.api import errors
 from vulnhound.api.routes_authz import router as authz_router
 from vulnhound.api.routes_findings import router as findings_router
 from vulnhound.api.routes_scans import router as scans_router
-from vulnhound.auth.guard import AuthGuard
 from vulnhound.contracts.errors import VulnhoundError
-from vulnhound.orchestrator.executors import ProbeExecutor
-from vulnhound.orchestrator.runner import ScanRunner
-from vulnhound.orchestrator.scheduler import TargetScheduler
-from vulnhound.service.auth_service import AuthService
-from vulnhound.service.scan_service import ScanService
-from vulnhound.store.store import SqliteStore
+from vulnhound.service.runtime import open_runtime
 
 
 def create_app(
@@ -30,27 +24,13 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        store = SqliteStore(Path(db_path).expanduser())
-        await store.__aenter__()
-        owns_http = http is None
-        client = http or httpx.AsyncClient(timeout=30.0)
-        app.state.store = store
-        app.state.http = client
-        app.state.owns_http = owns_http
-        app.state.keeper = AuthGuard(store, client, ci=ci)
-        scheduler = TargetScheduler(store, ProbeExecutor(app.state.keeper))
-        app.state.scheduler = scheduler
-        app.state.runner = ScanRunner(store, app.state.keeper, scheduler)
-        app.state.scan_service = ScanService(store, app.state.runner)
-        app.state.auth_service = AuthService(store)
-        await scheduler.recover()  # 上次进程遗留的 running → paused（人工 resume）
+        runtime = await open_runtime(db_path, ci=ci, http=http)
+        app.state.scan_service = runtime.scan_service
+        app.state.auth_service = runtime.auth_service
         try:
             yield
         finally:
-            await scheduler.shutdown()
-            if owns_http:
-                await client.aclose()
-            await store.__aexit__(None, None, None)
+            await runtime.aclose()
 
     app = FastAPI(title="vulnhound", version="0.1.0", lifespan=lifespan)
 

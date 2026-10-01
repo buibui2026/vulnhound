@@ -12,7 +12,13 @@ from typing import Protocol
 from vulnhound.contracts.errors import VulnhoundError
 from vulnhound.contracts.protocols import Store
 from vulnhound.contracts.rows import ScanRow
-from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState, next_phase
+from vulnhound.contracts.state import (
+    ScanEvent,
+    ScanPhase,
+    ScanState,
+    next_phase,
+    next_state,
+)
 
 
 @dataclass(frozen=True)
@@ -73,32 +79,38 @@ class TargetScheduler:
 
     async def request_pause(self, scan_id: str) -> ScanRow:
         """请求暂停：标志即时置位，当前 phase 跑完的边界生效（断点=下一未完成
-        phase）。scan 不在调度中（如崩溃残留/终态）则直接迁移，非法即抛。"""
-        ctrl, task = self._controls.get(scan_id), self._tasks.get(scan_id)
-        if ctrl is not None and task is not None and not task.done():
-            ctrl.pause_requested = True  # 先置位再等待：首个事件循环节拍内可见
-            await self._await_control(ctrl.paused, task)
-            return await self._store.get_scan(scan_id)
-        return await self._store.transition_scan(
-            scan_id, ScanEvent.PAUSE, trigger="api")
+        phase）。非法状态（如 retesting/completed）抛 IllegalTransition。"""
+        return await self._request_control(
+            scan_id, ScanEvent.PAUSE, "pause_requested", "paused")
 
     async def request_cancel(self, scan_id: str) -> ScanRow:
         """请求取消：标志即时置位，当前 phase 跑完的边界生效，剩余 phase 跳过。"""
+        return await self._request_control(
+            scan_id, ScanEvent.CANCEL, "cancel_requested", "cancelled")
+
+    async def _request_control(self, scan_id: str, event: ScanEvent,
+                               flag: str, done: str) -> ScanRow:
         ctrl, task = self._controls.get(scan_id), self._tasks.get(scan_id)
-        if ctrl is not None and task is not None and not task.done():
-            ctrl.cancel_requested = True
-            await self._await_control(ctrl.cancelled, task)
+        active = ctrl is not None and task is not None and not task.done()
+        if active:
+            setattr(ctrl, flag, True)  # 先置位再校验：首个事件循环节拍内可见；
+            # 校验失败时标志是哑操作（retest 不兑现、终态任务不再读标志）
+        row = await self._store.get_scan(scan_id)
+        next_state(row.state, event)  # 合法性由契约迁移表裁决（如 retesting→409）
+        if active:
+            assert ctrl is not None and task is not None
+            await self._await_control(getattr(ctrl, done), task)
             return await self._store.get_scan(scan_id)
-        return await self._store.transition_scan(
-            scan_id, ScanEvent.CANCEL, trigger="api")
+        return await self._store.transition_scan(scan_id, event, trigger="api")
 
     async def _await_control(self, event: asyncio.Event,
                              task: asyncio.Task[None]) -> None:
-        """等控制生效；scan 先到终态（完成/失败竞态）则立即返回。"""
+        """等控制生效；scan 先到终态（完成/失败竞态）或超时则返回当前实际状态
+        （标志保持置位，长 phase 结束后的下一边界仍会兑现）。"""
         await asyncio.wait(
             {asyncio.ensure_future(event.wait()), asyncio.ensure_future(
                 asyncio.shield(task))},
-            timeout=30.0, return_when=asyncio.FIRST_COMPLETED)
+            timeout=10.0, return_when=asyncio.FIRST_COMPLETED)
 
     # —— 生命周期 ——
 
@@ -119,12 +131,17 @@ class TargetScheduler:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def recover(self) -> list[str]:
-        """进程重启恢复：遗留 running 的 scan 置 paused（人工 resume 回断点）。"""
+        """进程重启恢复：遗留 running 的 scan 置 paused（人工 resume 回断点）；
+        authorized（排队中进程死亡）与 retesting 孤儿重新入队续跑。"""
         paused: list[str] = []
         for row in await self._store.list_scans(states=[ScanState.RUNNING]):
             await self._store.transition_scan(
                 row.id, ScanEvent.PAUSE, trigger="scheduler", reason="进程重启恢复")
             paused.append(row.id)
+        for row in await self._store.list_scans(states=[ScanState.AUTHORIZED]):
+            self.submit(row.id)  # 内存队列已丢，据库态重建
+        for row in await self._store.list_scans(states=[ScanState.RETESTING]):
+            self.submit(row.id, retest=True)
         return paused
 
     # —— 执行 ——

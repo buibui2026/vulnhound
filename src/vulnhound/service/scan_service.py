@@ -14,10 +14,11 @@ from vulnhound.contracts.service_io import (
     TraceView,
 )
 from vulnhound.contracts.state import ScanState
+from vulnhound.orchestrator.runner import ScanRunner
 
 
 class ScanService:
-    def __init__(self, store: Store, runner):  # runner: ScanRunner（鸭子类型避免循环导入）
+    def __init__(self, store: Store, runner: ScanRunner):
         self._store = store
         self._runner = runner
 
