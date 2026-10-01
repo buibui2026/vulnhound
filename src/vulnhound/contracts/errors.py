@@ -40,3 +40,7 @@ class LLMUnavailable(VulnhoundError):
 
 class OutboundError(VulnhoundError):
     """出站请求（经门卫重试后）失败。"""
+
+
+class StoreCorrupted(VulnhoundError):
+    """存储库损坏或来自不兼容的更新版本：fail-fast 拒绝运行。"""

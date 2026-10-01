@@ -26,7 +26,7 @@ from vulnhound.contracts.engine import (
 )
 from vulnhound.contracts.llm import LLMMessage, LLMResponse
 from vulnhound.contracts.results import Evidence, Finding
-from vulnhound.contracts.rows import HttpTraceRow, ScanRow
+from vulnhound.contracts.rows import AgentTraceRow, HttpTraceRow, ScanRow
 from vulnhound.contracts.service_io import FindingChain, TraceView
 from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState
 from vulnhound.contracts.tools import Permission, ToolCtx, ToolResult
@@ -131,6 +131,8 @@ class Store(Protocol):
     async def update_http_trace(
         self, trace_id: str, *, status: int | None, latency_ms: float | None
     ) -> None: ...  # 发包后回填结果（trace 行先于包存在）
+
+    async def append_agent_trace(self, row: AgentTraceRow) -> None: ...
 
     # —— finding / 证据 ——
     async def save_evidence(self, finding_id: str, ev: Evidence) -> str: ...
