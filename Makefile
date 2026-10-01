@@ -1,4 +1,4 @@
-.PHONY: lab-up lab-down lab-logs check test dryrun markers replay
+.PHONY: lab-up lab-down lab-logs check test dryrun markers replay panel-dev panel-build panel-test
 
 lab-up:
 	docker compose -f lab/docker-compose.yml up -d
@@ -25,3 +25,14 @@ markers:
 
 replay:
 	bash scripts/replay-parallel.sh
+
+# ===== Web 面板（frontend/ · Vue3 + TS + Vite） =====
+
+panel-dev:
+	cd frontend && npm run dev
+
+panel-build:
+	cd frontend && npm run build
+
+panel-test:
+	cd frontend && npm run test

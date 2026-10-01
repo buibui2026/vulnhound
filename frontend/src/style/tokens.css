@@ -1,0 +1,83 @@
+/* ===== 设计令牌（照搬 prototype/panel-prototype.html 的 :root 块） =====
+ * 分层：视觉令牌（原始值）→ 语义令牌（组件只允许消费这一层）→ body.dark 仅重映射语义令牌。
+ * 设计系统：cross-product-ui-design-system（亮色默认 · 品牌蓝 #2f66f5 只做动作色）。 */
+
+/* ----- 视觉令牌 ----- */
+:root {
+  --brand-50: #eef4ff;
+  --brand-100: #d9e6ff;
+  --brand-200: #bcd3ff;
+  --brand-400: #578dff;
+  --brand-500: #2f66f5;
+  --brand-600: #1f4ee0;
+
+  --gray-50: #f6f7f9;
+  --gray-100: #f0f1f3;
+  --gray-200: #e5e7eb;
+  --gray-300: #d1d5db;
+  --gray-400: #9ca3af;
+  --gray-500: #6b7280;
+  --gray-600: #4b5563;
+  --gray-900: #1a1a1a;
+
+  --green-600: #15803d;
+  --green-50: #f0fdf4;
+  --green-100: #dcfce7;
+  --amber-600: #b45309;
+  --amber-50: #fffbeb;
+  --amber-100: #fef3c7;
+  --red-600: #b91c1c;
+  --red-50: #fef2f2;
+  --red-100: #fee2e2;
+  --blue-600: #1d4ed8;
+  --blue-50: #eff6ff;
+  --blue-100: #dbeafe;
+  --purple-bg: #f3e8ff;
+  --purple-tx: #7c3aed;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.1);
+
+  --font-ui: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  --font-mono: 'SF Mono', 'Fira Code', ui-monospace, Consolas, monospace;
+}
+
+/* ----- 语义令牌（组件消费层） ----- */
+:root {
+  --page-bg: var(--gray-50);
+  --surface: #fff;
+  --surface-subtle: var(--gray-50);
+  --text-1: var(--gray-900);
+  --text-2: var(--gray-500);
+  --text-3: var(--gray-400);
+  --border: var(--gray-200);
+  --border-subtle: var(--gray-100);
+  --action: var(--brand-500);
+  --action-h: var(--brand-600);
+}
+
+/* ----- 暗主题：仅重映射语义令牌 ----- */
+body.dark {
+  --page-bg: #0e1013;
+  --surface: #16181d;
+  --surface-subtle: #1c1f26;
+  --text-1: #f3f4f6;
+  --text-2: #9ca3af;
+  --text-3: #6b7280;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --action: var(--brand-400);
+  --action-h: var(--brand-200);
+}
