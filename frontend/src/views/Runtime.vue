@@ -7,6 +7,7 @@
  *    GET /scans/{id}/agent-events），按 role 分卡渲染 AgentFlow 时间线
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import { getAgentEvents, type AgentEvent } from '../api/agent-events'
 import AgentFlow from '../components/AgentFlow.vue'
@@ -96,7 +97,9 @@ const ROLE_META: Record<string, { label: string; fallback: string; badge: string
 const roleMeta = (name: string) => ROLE_META[name] ?? { label: name, fallback: '—', badge: 'bg-gray' }
 const fmtTok = (n: number): string => `${n >= 1000 ? (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k' : n} tok`
 
-/* ---- Agent 执行流（自动绑定最新扫描，无需选择） ---- */
+const route = useRoute()
+
+/* ---- Agent 执行流（支持 ?scan= 参数指定 + 自动绑定最新） ---- */
 const scanId = ref('')
 const events = ref<AgentEvent[]>([])
 const flowError = ref('')
@@ -104,11 +107,20 @@ const scanLabel = ref('')
 
 async function loadLatestFlow(): Promise<void> {
   try {
-    const scans = await api.get<{ scan_id: string; target: string; state: string }[]>('/scans')
-    const latest = scans.find((s) => s.state === 'completed') ?? scans[0]
-    if (latest) {
-      scanId.value = latest.scan_id
-      scanLabel.value = `${latest.scan_id} · ${latest.target}`
+    // 优先用 URL 参数指定的 scan
+    const urlScan = route.query.scan as string
+    if (urlScan) {
+      scanId.value = urlScan
+      scanLabel.value = urlScan
+    } else {
+      const scans = await api.get<{ scan_id: string; target: string; state: string }[]>('/scans')
+      const latest = scans.find((s) => s.state === 'completed') ?? scans[0]
+      if (latest) {
+        scanId.value = latest.scan_id
+        scanLabel.value = `${latest.scan_id} · ${latest.target}`
+      }
+    }
+    if (scanId.value) {
       flowError.value = ''
       events.value = []
       try {
@@ -232,7 +244,7 @@ onUnmounted(() => { if (autoRefresh) clearInterval(autoRefresh) })
       <h3>Agent 执行流</h3>
       <div class="hint">
         每轮 LLM 决策、工具调用参数与结果、最终输出，全事件流可回放。
-        <span class="mono">GET /scans/{id}/agent-events</span>（B 线合入前为 mock 数据）
+        <span class="mono">GET /scans/{id}/agent-events</span>
       </div>
       <div v-if="scanLabel" class="flow-bind">
         <span class="mono">{{ scanLabel }}</span>

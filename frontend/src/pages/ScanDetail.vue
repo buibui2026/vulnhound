@@ -7,8 +7,6 @@ import PhaseBar from '../components/PhaseBar.vue'
 import Timeline from '../components/Timeline.vue'
 import FindingsTable, { type FindingView } from '../components/FindingsTable.vue'
 import TraceTable, { type HttpTraceView } from '../components/TraceTable.vue'
-import AgentFlow from '../components/AgentFlow.vue'
-import { getAgentEvents, type AgentEvent } from '../api/agent-events'
 
 /**
  * 扫描详情（照原型 ⑤/⑤b）：状态徽章 + phase 进度条 + 审批卡片（awaiting 时）
@@ -203,7 +201,6 @@ onMounted(() => {
   void loadScan()
   void loadTrace()
   void loadFindings()
-  void loadAgentEvents()
 })
 onUnmounted(() => {
   if (pollTimer !== null) clearInterval(pollTimer)
@@ -277,15 +274,12 @@ async function loadAgentEvents(): Promise<void> {
         <Timeline :events="timelineEvents" />
       </div>
 
-      <!-- Agent 执行流（自动内嵌，不需要选择——绑定本扫描 ID） -->
-      <div v-if="agentEvents.length" class="card" data-section="agent-flow">
-        <h3>Agent 执行流（{{ agentEvents.length }} 事件 · {{ agentFlowRoles.length }} 角色）</h3>
-        <div v-for="role in agentFlowRoles" :key="role" class="flow-block">
-          <h4 style="font-size:13px;margin-bottom:8px">
-            <span class="badge bg-blue"><span class="dot"></span>{{ role }}</span>
-          </h4>
-          <AgentFlow :events="agentEvents" :role="role" />
-        </div>
+      <!-- 扫描完成后跳 Agent Runtime -->
+      <div v-if="state === 'completed'" class="card" style="text-align:center;padding:32px">
+        <p style="font-size:15px;margin-bottom:16px;color:var(--text-1)">扫描完成 — 查看 Agent 执行过程</p>
+        <router-link :to="`/runtime?scan=${scanId}`" class="btn btn-primary" style="display:inline-flex">
+          🧠 进入 Agent Runtime
+        </router-link>
       </div>
 
       <!-- Findings：列表端点就绪前显示 summary 徽章 -->
