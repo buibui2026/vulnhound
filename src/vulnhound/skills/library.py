@@ -4,9 +4,11 @@
 全局目录 ~/.vulnhound/skills/，项目级 .vh/skills/ 同名覆盖全局。
 """
 
+import io
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -17,6 +19,26 @@ from vulnhound.skills.parse import SKILL_FILE, find_skill_dirs, parse_skill_md
 
 GLOBAL_DEFAULT = Path.home() / ".vulnhound" / "skills"
 PROJECT_DEFAULT = Path(".vh") / "skills"
+
+
+def _safe_unpack(zip_bytes: bytes, dest: Path) -> Path:
+    """解压 ZIP 字节流到 dest/unpacked：拒绝路径越界条目（zip-slip）。"""
+    root = dest / "unpacked"
+    base = root.resolve()
+    try:
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                target = root / info.filename
+                if not target.resolve().is_relative_to(base):
+                    raise PluginError(f"ZIP 条目路径越界: {info.filename}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as src, target.open("wb") as out:
+                    shutil.copyfileobj(src, out)
+    except zipfile.BadZipFile as e:
+        raise PluginError(f"不是合法的 ZIP 文件: {e}") from e
+    return root
 
 
 class SkillLibrary:
@@ -46,6 +68,24 @@ class SkillLibrary:
         if not src.is_dir():
             raise PluginError(f"技能源目录不存在: {src}")
         return self._install_tree(src)
+
+    def install_from_zip(self, zip_bytes: bytes) -> SkillMeta:
+        """从 ZIP 字节流安装单个技能（面板上传口）：解压 tmpdir → 递归找
+        SKILL.md → 校验 frontmatter → 拷入全局目录。
+
+        与 install_from 同一零残留底线：非法 ZIP / 无 SKILL.md / 多技能目录 /
+        frontmatter 非法均抛 PluginError（api 层映射 422），解压残留在
+        TemporaryDirectory 退出时自动清理。
+        """
+        with tempfile.TemporaryDirectory(prefix="vh-skill-zip-") as tmp:
+            root = _safe_unpack(zip_bytes, Path(tmp))
+            dirs = find_skill_dirs(root)
+            if not dirs:
+                raise PluginError("ZIP 中未发现任何 SKILL.md")
+            if len(dirs) > 1:
+                names = ", ".join(d.name for d in dirs)
+                raise PluginError(f"ZIP 包含多个技能目录（一次仅允许安装一个）: {names}")
+            return self._install_tree(root)[0]
 
     def _install_tree(self, root: Path) -> list[SkillMeta]:
         dirs = find_skill_dirs(root)

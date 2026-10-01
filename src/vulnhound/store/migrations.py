@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from vulnhound.contracts.authz import ApprovalRequest
 from vulnhound.contracts.errors import StoreCorrupted
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS targets(
@@ -51,6 +51,15 @@ CREATE TABLE IF NOT EXISTS plugin_registrations(
   PRIMARY KEY(kind, name));
 """
 
+SCHEMA_V3 = """
+CREATE TABLE IF NOT EXISTS agent_events(
+  id TEXT PRIMARY KEY, scan_id TEXT NOT NULL, role TEXT NOT NULL,
+  seq INTEGER NOT NULL, event_type TEXT NOT NULL, ts TEXT NOT NULL,
+  payload_json TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_agent_events_scan_role
+  ON agent_events(scan_id, role, seq);
+"""
+
 
 async def migrate(db: aiosqlite.Connection, db_path: object) -> None:
     """把库迁到 SCHEMA_VERSION。任何损坏迹象抛 StoreCorrupted（fail-fast）。
@@ -69,13 +78,16 @@ async def migrate(db: aiosqlite.Connection, db_path: object) -> None:
         raise StoreCorrupted(
             f"库完整性检查失败: {check_rows[0][0]}；恢复路径：停止写入，备份 {db_path} 后重建"
         )
-    # 逐级向前：v0（或未记版本的 M0 旧库）→ v1 → v2；CREATE IF NOT EXISTS 对旧库无副作用
+    # 逐级向前：v0（或未记版本的 M0 旧库）→ v1 → v2 → v3；CREATE IF NOT EXISTS 对旧库无副作用
     if version < 1:
         await db.executescript(SCHEMA_V1)
         version = 1
     if version < 2:
         await _migrate_v2(db)
         version = 2
+    if version < 3:
+        await db.executescript(SCHEMA_V3)
+        version = 3
     await db.execute(f"PRAGMA user_version={version}")
 
 

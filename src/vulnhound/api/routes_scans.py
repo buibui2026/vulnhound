@@ -4,6 +4,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 
 from vulnhound.contracts.authz import ApprovalDecision
+from vulnhound.contracts.protocols import Store
+from vulnhound.contracts.results import Finding
 from vulnhound.contracts.service_io import (
     ApprovalView,
     ScanRef,
@@ -72,6 +74,14 @@ async def get_report(scan_id: str, request: Request,
         scan_id, fmt=format)
     return FileResponse(path, media_type={
         "md": "text/markdown", "html": "text/html"}[format])
+
+
+@router.get("/{scan_id}/findings", response_model=list[Finding])
+async def list_findings(scan_id: str, request: Request) -> list[Finding]:
+    """scan 的 findings 列表（面板详情页表格数据；完整取证链走 /findings/{id}/trace）。"""
+    store: Store = request.app.state.runtime.store
+    await store.get_scan(scan_id)  # 不存在 → ScanNotFound → 404
+    return await store.get_findings(scan_id)
 
 
 @router.get("/{scan_id}/trace", response_model=TraceView)

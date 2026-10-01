@@ -5,7 +5,9 @@ messages + tools(schema) → LLM → tool_calls（白名单校验→执行→结
 熔断：max_turns（每轮 LLM 调用计 1）/ max_tokens（剩余预算作为 max_tokens 下传），
 超限走降级（不抛异常）；LLM 不可用立即降级。
 强制挂载：role.forced_skills 的全文经 skill_loader 预注入 system prompt。
-可审计：每次 LLM 调用落一行 agent_traces（03 运行时契约）。
+可审计：每次 LLM 调用落一行 agent_traces（03 运行时契约）；M6 起可另接
+event_sink 发射结构化执行流事件（agent_events 表，五类，spec §6）——
+两路并行互不影响，event_sink 缺省 None 时行为与此前完全一致。
 """
 
 import hashlib
@@ -22,13 +24,18 @@ from vulnhound.agents.roles import RoleDef
 from vulnhound.contracts.errors import LLMUnavailable, PluginError
 from vulnhound.contracts.llm import LLMMessage
 from vulnhound.contracts.protocols import LLMClient
-from vulnhound.contracts.rows import AgentTraceRow
+from vulnhound.contracts.rows import AgentEventType, AgentTraceRow
 from vulnhound.contracts.skills import SkillContent
 from vulnhound.contracts.tools import ToolCtx, ToolError, ToolResult
 from vulnhound.tools.registry import ToolRegistry
 
 TraceSink = Callable[[AgentTraceRow], Awaitable[None]]
 SkillLoader = Callable[[str], Awaitable[SkillContent]]
+AgentEventSink = Callable[[str, str, int, AgentEventType, dict], Awaitable[None]]
+"""结构化执行流 sink：(scan_id, role, seq, event_type, payload)。
+
+签名对齐 Store.append_agent_event，接线方可直传 store 方法；
+seq 由本模块保证同一 scan+role 内递增。"""
 
 _MAX_CONTEXT_MESSAGES = 24  # 超出即截断中段（保 system + 首任务 + 最近若干条）
 _TAIL_KEEP = 12
@@ -48,29 +55,44 @@ class AgentSession:
     def __init__(self, *, scan_id: str, llm: LLMClient | None,
                  registry: ToolRegistry, skills_index: str | None = None,
                  trace_sink: TraceSink | None = None,
-                 skill_loader: SkillLoader | None = None):
+                 skill_loader: SkillLoader | None = None,
+                 event_sink: AgentEventSink | None = None):
         self._scan_id = scan_id
         self._llm = llm
         self._registry = registry
         self._skills_index = skills_index
         self._trace_sink = trace_sink
         self._skill_loader = skill_loader
+        self._event_sink = event_sink
+        self._event_seq: dict[str, int] = {}  # role → 已发射事件数（seq 基数）
 
     async def run(self, role: RoleDef, task: BaseModel, output_model: type) -> AgentResult:
         ctx = ToolCtx(scan_id=self._scan_id, initiator=role.name)
         state = _RunState(role, task)
+        await self._emit_event(role, "task_start",
+                               {"task_json": task.model_dump(mode="json")})
+        try:
+            return await self._loop(role, output_model, ctx, state)
+        finally:
+            await self._emit_event(role, "done", {
+                "total_turns": state.turns,
+                "total_tokens": state.tokens_in + state.tokens_out,
+                "total_tools": state.tools_used,
+            })
 
+    async def _loop(self, role: RoleDef, output_model: type,
+                    ctx: ToolCtx, state: "_RunState") -> AgentResult:
         if self._llm is None:
-            return AgentResult(output=degrade_output(role.name, task), degraded=True,
+            return AgentResult(output=degrade_output(role.name, state.task), degraded=True,
                                reason="未配置 LLM")
         messages = [LLMMessage(role="system", content=await self._system_prompt(role)),
-                    LLMMessage(role="user", content=task.model_dump_json())]
+                    LLMMessage(role="user", content=state.task.model_dump_json())]
         state.messages = messages
 
         while True:
             budget_reason = state.check_budget()
             if budget_reason:
-                return AgentResult(output=degrade_output(role.name, task),
+                return AgentResult(output=degrade_output(role.name, state.task),
                                    degraded=True, reason=budget_reason)
             try:
                 resp = await self._llm.complete(
@@ -79,10 +101,17 @@ class AgentSession:
                     max_tokens=state.remaining_tokens(),
                 )
             except LLMUnavailable as e:
-                return AgentResult(output=degrade_output(role.name, task),
+                return AgentResult(output=degrade_output(role.name, state.task),
                                    degraded=True, reason=str(e))
             state.turns += 1
             state.add_usage(resp.usage.prompt_tokens, resp.usage.completion_tokens)
+            await self._emit_event(role, "llm_call", {
+                "turn": state.turns,
+                "tokens_in": state.last_tokens_in,
+                "tokens_out": state.last_tokens_out,
+                "decision": "tool_calls" if resp.finish_reason == "tool_calls" else "text",
+                "message_digest": _messages_digest(state.messages),
+            })
 
             if resp.finish_reason == "tool_calls" and resp.tool_calls:
                 state.append(LLMMessage(role="assistant", content=resp.content,
@@ -91,6 +120,14 @@ class AgentSession:
                 for tc in resp.tool_calls:
                     result = await self._execute_tool(tc.name, tc.arguments, role, ctx)
                     round_tools.append(tc.name)
+                    state.tools_used += 1
+                    await self._emit_event(role, "tool_call", {
+                        "tool_name": tc.name,
+                        "permission": _permission_of(self._registry, tc.name),
+                        "args_json": tc.arguments,
+                        "result_json": result.content,
+                        "trace_id": result.trace_id or "",
+                    })
                     state.append(LLMMessage(role="tool", content=result.content,
                                             tool_call_id=tc.id))
                 await self._write_trace(role, state, tools=round_tools)
@@ -108,14 +145,27 @@ class AgentSession:
                 except ValidationError as e:
                     error = f"输出不符合 schema：{e}。请修正后重新输出 JSON"
             if out is not None:
+                await self._emit_event(role, "output", {
+                    "output_json": out.model_dump(mode="json"), "schema_valid": True})
                 await self._write_trace(role, state, tools=[], output=resp.content)
                 return AgentResult(output=out, degraded=False)
             if state.json_retried:
+                await self._emit_event(role, "output", {
+                    "output_json": parsed, "schema_valid": False})
                 await self._write_trace(role, state, tools=[], output=resp.content)
-                return AgentResult(output=degrade_output(role.name, task),
+                return AgentResult(output=degrade_output(role.name, state.task),
                                    degraded=True, reason=error or "输出校验失败")
             state.json_retried = True
             state.append(LLMMessage(role="user", content=error or ""))
+
+    async def _emit_event(self, role: RoleDef, event_type: AgentEventType,
+                          payload: dict) -> None:
+        """结构化执行流事件（M6 §6）：与 _write_trace 并行；无 sink 零开销。"""
+        if self._event_sink is None:
+            return
+        seq = self._event_seq.get(role.name, 0) + 1
+        self._event_seq[role.name] = seq
+        await self._event_sink(self._scan_id, role.name, seq, event_type, payload)
 
     async def _execute_tool(self, name: str, arguments: str,
                             role: RoleDef, ctx: ToolCtx) -> ToolResult:
@@ -162,9 +212,7 @@ class AgentSession:
             id=uuid.uuid4().hex[:12],
             scan_id=self._scan_id,
             role=role.name,
-            messages_digest=hashlib.sha256(json.dumps(
-                [m.model_dump(exclude_none=True) for m in state.messages],
-                ensure_ascii=False).encode()).hexdigest()[:16],
+            messages_digest=_messages_digest(state.messages),
             tool_calls=tools,
             tokens_in=state.last_tokens_in,
             tokens_out=state.last_tokens_out,
@@ -185,6 +233,7 @@ class _RunState:
         self.tokens_out = 0
         self.last_tokens_in = 0
         self.last_tokens_out = 0
+        self.tools_used = 0  # done 事件的 total_tools 累计（M6）
         self.json_retried = False
 
     def append(self, msg: LLMMessage) -> None:
@@ -220,6 +269,19 @@ class _RunState:
                     f"其中工具结果 {tool_results} 条（摘要：均已完成并回填）]",
         )
         return head + [folded] + tail
+
+
+def _messages_digest(messages: list[LLMMessage]) -> str:
+    """消息序列的短摘要（agent_traces 与 llm_call 事件共用同一算法）。"""
+    return hashlib.sha256(json.dumps(
+        [m.model_dump(exclude_none=True) for m in messages],
+        ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def _permission_of(registry: ToolRegistry, name: str) -> str:
+    """工具权限档位（未注册的白名单外调用记 unknown）。"""
+    tool = registry.get(name)
+    return tool.permission.value if tool is not None else "unknown"
 
 
 def _extract_json(text: str) -> Any:

@@ -9,6 +9,13 @@ build/
 .venv/
 .env
 
+# Frontend（frontend/dist 已被上面的 dist/ 覆盖）
+node_modules/
+
+# Playwright（E2E 失败产物/报告）
+test-results/
+playwright-report/
+
 # Tooling caches
 .pytest_cache/
 .ruff_cache/

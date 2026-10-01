@@ -11,4 +11,5 @@
 - 2026-10-01 | D线 | retesting 迁移矩阵补 phase_done/fail 两行 | orchestrator
 - 2026-10-01 | M4 | Store 契约扩展 skills/mcps 注册表持久化方法 | service/plugins
 - 2026-10-01 | 解耦重构 | 无契约变更（行为等价重构） | —
+- 2026-10-01 | M6 B线 | Store 协议扩展 agent_events（append_agent_event / get_agent_events，schema v3 新表）+ rows.py 新增 AgentEventRow/AgentEventType | store/agents(session 事件发射)/api(agent-events 端点)
 （以上为追溯补记；此后变更逐条先行登记）

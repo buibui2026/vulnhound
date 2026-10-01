@@ -62,6 +62,26 @@ class AgentTraceRow(BaseModel):
     ts: datetime
 
 
+AgentEventType = Literal["task_start", "llm_call", "tool_call", "output", "done"]
+"""agent 执行流事件五类（spec §6）；payload 形状按 event_type 分形：
+task_start={task_json} / llm_call={turn, tokens_in, tokens_out, decision, message_digest} /
+tool_call={tool_name, permission, args_json, result_json, trace_id} /
+output={output_json, schema_valid} / done={total_turns, total_tokens, total_tools}。"""
+
+
+class AgentEventRow(BaseModel):
+    """agent_events 表行（M6）：结构化执行流事件——agent_traces 只存哈希摘要，
+    本表存可下钻的决策/参数/结果明细。seq 在同一 scan+role 内递增。"""
+
+    id: str
+    scan_id: str
+    role: str  # recon / triage / report / attack
+    seq: int
+    event_type: AgentEventType
+    ts: datetime
+    payload: dict
+
+
 class PluginRegistration(BaseModel):
     """plugin_registrations 表行（M4）：skills/mcps 注册持久化。
 

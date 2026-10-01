@@ -23,6 +23,8 @@ from vulnhound.contracts.authz import (
 from vulnhound.contracts.errors import ScanNotFound, StoreCorrupted
 from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import (
+    AgentEventRow,
+    AgentEventType,
     AgentTraceRow,
     HttpTraceRow,
     PluginRegistration,
@@ -339,6 +341,41 @@ class SqliteStore:
                  json.dumps(row.tool_calls), row.tokens_in, row.tokens_out,
                  row.output_digest, row.ts.isoformat()),
             )
+
+    # —— agent 执行流事件（M6 §6：结构化明细，agent_traces 只存摘要）——
+    async def append_agent_event(
+        self, scan_id: str, role: str, seq: int,
+        event_type: AgentEventType, payload: dict,
+    ) -> None:
+        async with self._write_lock:
+            await self.db.execute(
+                "INSERT INTO agent_events(id, scan_id, role, seq, event_type, ts,"
+                " payload_json) VALUES(?,?,?,?,?,?,?)",
+                (_new_id(), scan_id, role, seq, event_type, _now(),
+                 json.dumps(payload, ensure_ascii=False)),
+            )
+
+    async def get_agent_events(
+        self, scan_id: str, role: str | None = None
+    ) -> list[AgentEventRow]:
+        if role is not None:
+            rows = await self.db.execute_fetchall(
+                "SELECT * FROM agent_events WHERE scan_id=? AND role=?"
+                " ORDER BY seq, id", (scan_id, role),
+            )
+        else:
+            rows = await self.db.execute_fetchall(
+                "SELECT * FROM agent_events WHERE scan_id=? ORDER BY role, seq, id",
+                (scan_id,),
+            )
+        return [
+            AgentEventRow(
+                id=r["id"], scan_id=r["scan_id"], role=r["role"], seq=r["seq"],
+                event_type=r["event_type"], ts=_dt(r["ts"]),
+                payload=json.loads(r["payload_json"]),
+            )
+            for r in rows
+        ]
 
     # —— 查询视图 ——
     async def get_trace_timeline(

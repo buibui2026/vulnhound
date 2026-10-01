@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
+import AppIcon from '../components/AppIcon.vue'
+import { api, ApiError } from '../api/client'
+import type { ScanSnapshot } from '../api/sse'
+
+/**
+ * 扫描列表（照原型 ④）：GET /scans 5s 轮询。
+ * 目标 / 状态徽章 / 阶段 / 出站请求数 / 操作（详情 · 去审批 · 报告，按状态条件渲染）。
+ */
+const POLL_MS = 5000
+
+const scans = ref<ScanSnapshot[]>([])
+const error = ref('')
+const loading = ref(true)
+let timer: ReturnType<typeof setInterval> | null = null
+
+/** 状态徽章映射（文字+点双编码；running/retesting 闪烁点表示活跃） */
+function stateBadge(state: string): { cls: string; pulse?: boolean } {
+  switch (state) {
+    case 'running':
+    case 'retesting':
+      return { cls: 'bg-blue', pulse: true }
+    case 'awaiting_approval':
+      return { cls: 'bg-amber' }
+    case 'completed':
+      return { cls: 'bg-green' }
+    case 'failed':
+    case 'rejected':
+    case 'cancelled':
+      return { cls: 'bg-red' }
+    case 'paused':
+      return { cls: 'bg-gray' }
+    default:
+      return { cls: 'bg-blue' } // created / authorized：已受理未开跑
+  }
+}
+
+/** 阶段列文案：`detect（4/7）`；非执行态显示 — */
+function phaseText(s: ScanSnapshot): string {
+  if (!s.phase) return '—'
+  const done = s.progress['phases_done'] ?? 0
+  return `${s.phase}（${done + 1}/7）`
+}
+
+async function load() {
+  try {
+    scans.value = await api.get<ScanSnapshot[]>('/scans')
+    error.value = ''
+  } catch (e) {
+    if (e instanceof ApiError) error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+  timer = setInterval(() => void load(), POLL_MS)
+})
+onUnmounted(() => {
+  if (timer !== null) clearInterval(timer)
+})
+</script>
+
+<template>
+  <section data-page="scans">
+    <div class="head">
+      <h2>扫描</h2>
+      <router-link to="/scans/new" class="btn btn-primary"><AppIcon name="scan2" :size="14" /> 发起扫描</router-link>
+    </div>
+
+    <div v-if="error" class="load-error">刷新失败：{{ error }}（{{ POLL_MS / 1000 }}s 后自动重试）</div>
+
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>目标</th>
+          <th>状态</th>
+          <th>阶段</th>
+          <th>出站请求</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-if="loading && scans.length === 0">
+          <td colspan="5" class="empty">加载中…</td>
+        </tr>
+        <tr v-else-if="scans.length === 0">
+          <td colspan="5" class="empty">尚无扫描——点击右上角「发起扫描」开始第一次漏扫。</td>
+        </tr>
+        <template v-else>
+          <tr v-for="s in scans" :key="s.scan_id" :data-scan="s.scan_id">
+          <td class="mono">{{ s.target }}</td>
+          <td>
+            <span class="badge" :class="stateBadge(s.state).cls">
+              <span class="dot" :class="{ pulse: stateBadge(s.state).pulse }" />{{ s.state }}
+            </span>
+          </td>
+          <td class="mono">{{ phaseText(s) }}</td>
+          <td>{{ s.progress['requests_sent'] ?? 0 }}</td>
+          <td class="ops">
+            <router-link :to="`/scans/${s.scan_id}`" class="btn btn-secondary btn-sm">详情</router-link>
+            <router-link
+              v-if="s.state === 'awaiting_approval'"
+              :to="`/scans/${s.scan_id}`"
+              class="btn btn-primary btn-sm"
+            >去审批</router-link>
+            <router-link
+              v-if="s.state === 'completed'"
+              :to="`/scans/${s.scan_id}/report`"
+              class="btn btn-secondary btn-sm"
+            ><AppIcon name="doc" :size="13" /> 报告</router-link>
+          </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+
+    <div class="pagefoot">
+      <b>本页接口：</b>GET /scans（{{ POLL_MS / 1000 }}s 轮询）· 各行操作进入详情页
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.head h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.load-error {
+  background: var(--red-50);
+  color: var(--red-600);
+  border: 1px solid var(--red-100);
+  border-radius: var(--r-md);
+  font-size: 12px;
+  padding: 8px 12px;
+  margin-bottom: var(--sp-3);
+}
+.empty {
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: center;
+  padding: var(--sp-4);
+}
+.ops {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+}
+</style>

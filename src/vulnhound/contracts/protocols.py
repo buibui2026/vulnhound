@@ -27,6 +27,8 @@ from vulnhound.contracts.engine import (
 from vulnhound.contracts.llm import LLMMessage, LLMResponse
 from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import (
+    AgentEventRow,
+    AgentEventType,
     AgentTraceRow,
     HttpTraceRow,
     PluginRegistration,
@@ -148,6 +150,18 @@ class Store(Protocol):
     ) -> None: ...  # 发包后回填结果（trace 行先于包存在）
 
     async def append_agent_trace(self, row: AgentTraceRow) -> None: ...
+
+    # —— agent 执行流事件（M6 §6：结构化明细，schema v3）——
+    async def append_agent_event(
+        self, scan_id: str, role: str, seq: int,
+        event_type: AgentEventType, payload: dict,
+    ) -> None: ...
+    # seq 由写入方保证同一 scan+role 内递增
+
+    async def get_agent_events(
+        self, scan_id: str, role: str | None = None
+    ) -> list[AgentEventRow]: ...
+    # 按 role 过滤；组内 seq 升序（无 role 时按 role 分组 + 组内 seq）
 
     # —— finding / 证据 ——
     async def save_evidence(self, finding_id: str, ev: Evidence) -> str: ...

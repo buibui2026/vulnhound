@@ -38,8 +38,8 @@ class ApprovalView(BaseModel):
     request: ApprovalRequest                # GET /scans/{id}/approval 展示
     # 决策通过 POST /scans/{id}/approve（body: ApprovalDecision）提交
 
-class InstallSkillRequest(BaseModel):       # POST /skills（M4）
-    source: str                             # 本地路径或 git URL
+# POST /skills（M6）：multipart/form-data 字段 file（ZIP 字节流）——无请求模型；
+# 服务端解压 tmpdir → 唯一 SKILL.md → frontmatter 校验 → 拷入 skills 目录
 
 class MountMcpRequest(BaseModel):           # POST /mcps（M4）
     name: str
@@ -75,7 +75,7 @@ class AuthService:      # list/create/revoke（M0 已交付；renew 随 M5）
 
 class PluginService:   # M4 已交付：skills/mcps 安装、挂载（信任确认）、卸载、重启恢复
     async def list_skills() -> list[SkillMeta]
-    async def install_skill(source: str) -> list[SkillMeta]      # 201 {installed}
+    async def install_from_zip(zip_bytes: bytes) -> SkillMeta    # 201 {status,skill}（M6）
     async def uninstall_skill(name: str) -> None                 # 未装 → 422
     async def list_mcps() -> list[McpView]                       # 注册 + 实时状态
     async def mount_mcp(name, command, *, trusted) -> list[str]  # 返回并入池的工具名
@@ -106,6 +106,7 @@ class ReportService:    # render(scan_id, fmt) → 文件路径（M1 已交付 g
 - **human-in-loop 审批回路（纯 API）**：`GET /scans/{id}/approval` 取审批单 → 人确认 → `POST /scans/{id}/approve` 提交 ApprovalDecision → 授权落库 → scan 继续。CI 模式（`ci: true`）不走此回路，未预授权直接 rejected。
 - CI 预授权：`POST /authorizations` 提前写入授权清单。
 - **插件面（M4）**：`GET/POST/DELETE /skills`、`GET/POST/DELETE /mcps` 全路由收口（M5 OpenAPI 快照门禁的前置条件）。MCP 挂载须显式 `trusted: true`（信任确认），未确认 → 422；注册落 `plugin_registrations` 表，进程重启按注册表重挂（skills 为文件态，天然持久）。
+- **技能 ZIP 上传（M6，spec §4 #8）**：`POST /skills` 改 multipart/form-data（字段 `file`，ZIP 字节流），取代 M4 的 JSON `source` 安装。服务端安全解压 tmpdir（拒 zip-slip）→ 要求恰一个技能目录 → frontmatter 校验（name/description 必填）→ 拷入 skills 目录；任一失败 → 422 PluginError 且零残留。成功 → 201 `{status: "installed", skill: SkillMeta}`。
 
 ## §5 OpenAPI 与文档同步
 
