@@ -559,8 +559,31 @@
         "title": "HttpTraceRow",
         "type": "object"
       },
+      "LlmConfigInput": {
+        "description": "面板提交的 LLM 配置（api_key 仅存内存，永不持久化）。",
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_url",
+          "api_key",
+          "model"
+        ],
+        "title": "LlmConfigInput",
+        "type": "object"
+      },
       "LlmStatus": {
-        "description": "connected=配置齐备（VH_LLM_* 三变量全或无）。\n\n不做主动拨测：面板 5s 轮询下持续 ping 网关只会放大故障面，\n真实连通性由 Agent 首轮调用验证。",
         "properties": {
           "base_url": {
             "anyOf": [
@@ -587,6 +610,11 @@
               }
             ],
             "title": "Model"
+          },
+          "source": {
+            "default": "env",
+            "title": "Source",
+            "type": "string"
           }
         },
         "required": [
@@ -1451,9 +1479,78 @@
         ]
       }
     },
+    "/runtime/llm-config": {
+      "delete": {
+        "description": "清除面板配置，回退 env。",
+        "operationId": "clear_llm_config_runtime_llm_config_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Clear Llm Config Runtime Llm Config Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Clear Llm Config",
+        "tags": [
+          "runtime"
+        ]
+      },
+      "put": {
+        "description": "面板设置 LLM 配置——仅内存，重启后回退 env。",
+        "operationId": "update_llm_config_runtime_llm_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmConfigInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Update Llm Config Runtime Llm Config Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Llm Config",
+        "tags": [
+          "runtime"
+        ]
+      }
+    },
     "/runtime/status": {
       "get": {
-        "description": "聚合读（无副作用）：env 三变量 + 角色定义 YAML（含 .vh/agents.yaml 覆写）。",
         "operationId": "runtime_status_runtime_status_get",
         "responses": {
           "200": {

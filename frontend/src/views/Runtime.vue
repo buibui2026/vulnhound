@@ -34,6 +34,57 @@ interface RuntimeStatus {
 
 const status = ref<RuntimeStatus | null>(null)
 const loadError = ref('')
+const editing = ref(false)
+const saving = ref(false)
+const formError = ref('')
+const form = ref({ base_url: '', api_key: '', model: '' })
+
+function startEdit(): void {
+  formError.value = ''
+  form.value = {
+    base_url: status.value?.llm.base_url ?? '',
+    api_key: '',
+    model: status.value?.llm.model ?? '',
+  }
+  editing.value = true
+}
+
+async function saveLlm(): Promise<void> {
+  formError.value = ''
+  if (!form.value.base_url || !form.value.api_key || !form.value.model) {
+    formError.value = '三字段均必填'
+    return
+  }
+  saving.value = true
+  try {
+    const resp = await fetch('/runtime/llm-config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form.value),
+    })
+    const data = await resp.json()
+    if (data.status === 'rejected') {
+      formError.value = data.reason ?? '保存失败'
+      return
+    }
+    editing.value = false
+    await load()
+  } catch (e) {
+    formError.value = `网络错误：${e}`
+  } finally {
+    saving.value = false
+  }
+}
+
+async function clearLlm(): Promise<void> {
+  saving.value = true
+  try {
+    await fetch('/runtime/llm-config', { method: 'DELETE' })
+    await load()
+  } finally {
+    saving.value = false
+  }
+}
 
 /* ---- 角色展示元数据（降级策略文案照原型；degraded 时改显降级徽章） ---- */
 const ROLE_META: Record<string, { label: string; fallback: string; badge: string }> = {
@@ -63,13 +114,17 @@ async function loadFlow(): Promise<void> {
 /** 执行流按 role 分卡（spec §6：seq 只在 scan+role 内递增） */
 const flowRoles = computed<string[]>(() => [...new Set(events.value.map((e) => e.role))])
 
-onMounted(async () => {
-  await loadFlow()
+async function load(): Promise<void> {
   try {
     status.value = await api.get<RuntimeStatus>('/runtime/status')
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : String(err)
   }
+}
+
+onMounted(async () => {
+  await loadFlow()
+  await load()
 })
 </script>
 
@@ -89,13 +144,46 @@ onMounted(async () => {
         <span v-if="status" class="badge" :class="status.llm.connected ? 'bg-green' : 'bg-amber'">
           <span class="dot"></span>{{ status.llm.connected ? '已连接' : '未配置 · 降级' }}
         </span>
+        <span v-if="status?.llm.source === 'panel'" class="badge bg-blue"><span class="dot"></span>面板配置</span>
       </h3>
-      <table v-if="status" class="tbl kv">
+      <table v-if="status && !editing" class="tbl kv">
         <tr><td class="k">Base URL</td><td class="mono">{{ status.llm.base_url ?? '—' }}</td></tr>
         <tr><td class="k">Model</td><td class="mono">{{ status.llm.model ?? '—' }}</td></tr>
-        <tr><td class="k">凭据来源</td><td class="mono">VH_LLM_API_KEY（env · 不入 git/报告/trace）</td></tr>
+        <tr><td class="k">来源</td><td class="mono">{{ status.llm.source === 'panel' ? '面板配置（内存 · 重启回退 env）' : status.llm.source === 'env' ? '环境变量 VH_LLM_*' : '未配置' }}</td></tr>
       </table>
-      <p v-else class="hint">加载中…</p>
+      <p v-else-if="!editing" class="hint">加载中…</p>
+
+      <!-- 配置/编辑表单 -->
+      <div v-if="editing" class="llm-form">
+        <div class="field">
+          <label>Base URL（OpenAI 兼容）</label>
+          <input v-model.trim="form.base_url" type="text" class="mono" placeholder="https://api.openai.com/v1" data-field="base_url">
+        </div>
+        <div class="field">
+          <label>API Key（仅存内存，永不入库/日志/报告）</label>
+          <input v-model.trim="form.api_key" type="password" class="mono" placeholder="sk-…" data-field="api_key">
+        </div>
+        <div class="field">
+          <label>Model</label>
+          <input v-model.trim="form.model" type="text" class="mono" placeholder="gpt-4o-mini" data-field="model">
+        </div>
+        <div v-if="formError" class="form-error">{{ formError }}</div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="btn btn-primary" @click="saveLlm" data-action="save-llm" :disabled="saving">
+            {{ saving ? '保存中…' : '保存并启用' }}
+          </button>
+          <button class="btn btn-secondary" @click="editing = false" :disabled="saving">取消</button>
+        </div>
+      </div>
+
+      <div v-else style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn btn-primary btn-sm" @click="startEdit" data-action="edit-llm">
+          {{ status?.llm.connected ? '修改配置' : '配置 LLM' }}
+        </button>
+        <button v-if="status?.llm.source === 'panel'" class="btn btn-danger btn-sm" @click="clearLlm" data-action="clear-llm">
+          清除（回退 env）
+        </button>
+      </div>
     </div>
 
     <!-- b) 角色表 -->
@@ -215,4 +303,10 @@ onMounted(async () => {
   color: var(--red-600);
   margin-bottom: var(--sp-2);
 }
+.llm-form { max-width: 480px; }
+.llm-form .field { margin-bottom: 12px; }
+.llm-form input { width: 100%; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font-size: 13px; }
+.llm-form input:focus { outline: none; border-color: var(--action); }
+.form-error { color: var(--red-600, #b91c1c); font-size: 12px; margin-top: 8px; }
 </style>

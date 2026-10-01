@@ -1,10 +1,10 @@
-"""Runtime 状态路由（spec §4 #6）：LLM 连通性 + 四角色配置/降级聚合。"""
+"""Runtime 状态与 LLM 配置路由（spec §4 #6 + 面板可配置增强）。"""
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from vulnhound.agents.roles import ROLE_NAMES, load_roles
-from vulnhound.orchestrator.agent_wiring import LLMEnv
+from vulnhound.orchestrator.agent_wiring import LLMEnv, open_llm_client
 
 router = APIRouter(prefix="/runtime", tags=["runtime"])
 
@@ -15,6 +15,9 @@ _ROLE_PHASE: dict[str, str] = {
     "report": "report",
 }
 """角色主战场 phase（面板角色卡展示用；attack=DETECT/VERIFY 的增强回路）。"""
+
+# —— 运行时 LLM 配置（仅内存，不入库/日志/trace；重启回退 env）——
+_runtime_llm: LLMEnv | None = None
 
 
 class RoleBudget(BaseModel):
@@ -30,15 +33,10 @@ class RoleStatus(BaseModel):
 
 
 class LlmStatus(BaseModel):
-    """connected=配置齐备（VH_LLM_* 三变量全或无）。
-
-    不做主动拨测：面板 5s 轮询下持续 ping 网关只会放大故障面，
-    真实连通性由 Agent 首轮调用验证。
-    """
-
     connected: bool
     base_url: str | None = None
     model: str | None = None
+    source: str = "env"  # env / panel / none
 
 
 class RuntimeStatus(BaseModel):
@@ -46,22 +44,71 @@ class RuntimeStatus(BaseModel):
     roles: list[RoleStatus]
 
 
+class LlmConfigInput(BaseModel):
+    """面板提交的 LLM 配置（api_key 仅存内存，永不持久化）。"""
+
+    base_url: str
+    api_key: str
+    model: str
+
+
+def _effective_llm() -> tuple[LLMEnv | None, str]:
+    """运行时面板配置优先于 env。返回 (cfg, source)。"""
+    if _runtime_llm is not None:
+        return _runtime_llm, "panel"
+    cfg = LLMEnv.from_env()
+    return cfg, "env" if cfg else "none"
+
+
 @router.get("/status", response_model=RuntimeStatus)
 async def runtime_status(request: Request) -> RuntimeStatus:
-    """聚合读（无副作用）：env 三变量 + 角色定义 YAML（含 .vh/agents.yaml 覆写）。"""
-    cfg = LLMEnv.from_env()
+    cfg, source = _effective_llm()
     role_defs = load_roles()
     return RuntimeStatus(
         llm=LlmStatus(connected=cfg is not None,
                       base_url=cfg.base_url if cfg else None,
-                      model=cfg.model if cfg else None),
+                      model=cfg.model if cfg else None,
+                      source=source),
         roles=[
             RoleStatus(
                 name=name, phase=_ROLE_PHASE[name],
                 budget=RoleBudget(max_turns=role_defs[name].max_turns,
                                   max_tokens=role_defs[name].max_tokens),
-                degraded=cfg is None,  # LLM 缺席 → 四角色全降级（05-agents.md）
+                degraded=cfg is None,
             )
             for name in ROLE_NAMES if name in role_defs
         ],
     )
+
+
+@router.put("/llm-config", status_code=200)
+async def update_llm_config(cfg: LlmConfigInput,
+                            request: Request) -> dict[str, str]:
+    """面板设置 LLM 配置——仅内存，重启后回退 env。"""
+    global _runtime_llm
+    env = LLMEnv(base_url=cfg.base_url.strip(),
+                 api_key=cfg.api_key.strip(),
+                 model=cfg.model.strip())
+    if not (env.base_url and env.api_key and env.model):
+        return {"status": "rejected", "reason": "三字段均必填"}
+    _runtime_llm = env
+    # 热更新 executor 的 llm 引用
+    runtime = getattr(request.app.state, "runtime", None)
+    if runtime and hasattr(runtime, "_llm"):
+        runtime._llm = open_llm_client(env)  # type: ignore[assignment]
+    return {"status": "ok",
+            "base_url": env.base_url,
+            "model": env.model,
+            "key_hint": f"{env.api_key[:4]}…{env.api_key[-4:]}"}
+
+
+@router.delete("/llm-config", status_code=200)
+async def clear_llm_config(request: Request) -> dict[str, str]:
+    """清除面板配置，回退 env。"""
+    global _runtime_llm
+    _runtime_llm = None
+    runtime = getattr(request.app.state, "runtime", None)
+    if runtime and hasattr(runtime, "_llm"):
+        env_cfg = LLMEnv.from_env()
+        runtime._llm = open_llm_client(env_cfg) if env_cfg else None
+    return {"status": "cleared"}
