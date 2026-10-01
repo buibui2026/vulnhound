@@ -52,11 +52,12 @@ flowchart LR
 - SKILL.md：YAML frontmatter（name/description 必填）+ markdown 正文；可选 `scripts/`、`references/` 子目录。
 - 输出：SkillMeta（索引项）与 SkillContent（全文），供 agents 消费。
 - `read_role_overrides(project_root)`：`.vh/agents.yaml` 的唯一解析点（agents 的角色覆写与本模块的 RoleMounts 共用）。
+- 注册持久化（M4）：`POST /skills` 安装成功后来源落 `plugin_registrations` 表（kind=skill，spec 记 source）；**索引/加载始终以文件系统为准**（容忍用户手删目录的漂移），注册表只作来源审计。
 
 ## 依赖
 
 - 依赖：无核心依赖（git/文件系统操作）。
-- 被依赖：`agents`（索引+加载+角色覆写）、`service`（管理用例）。
+- 被依赖：`agents`（索引+加载+角色覆写）、`service`（管理用例、`load_skill` 工具装配）。
 
 > **出站边界说明**：安装期的 `git clone`（用户显式发起的 `POST /skills`）属
 > 用户操作信任模型（同 MCP server 挂载确认），不经扫描流量的 GateKeeper；
@@ -68,8 +69,8 @@ flowchart LR
 
 ## 测试要点
 
-- 装一个开源 SKILL.md 格式 skill 全流程（M4 验收）；索引注入内容正确；强制挂载生效；非法 frontmatter 拒装；脚本不自动执行的负向测试。
+- 装一个开源 SKILL.md 格式 skill 全流程（M4 验收：`tests/skills/fixtures/web-false-positive-patterns`，anthropics/skills 兼容格式）；索引注入内容正确；强制挂载生效（system prompt 含全文，`tests/service/test_plugin_wiring.py`）；非法 frontmatter 拒装；脚本不自动执行的负向测试。
 
 ## 关联里程碑
 
-M4（安装/加载 + 1 个开源 skill 实测）。
+M4（安装/加载 + 1 个开源 skill 实测）✅。

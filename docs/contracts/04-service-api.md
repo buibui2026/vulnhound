@@ -37,6 +37,21 @@ class FindingChain(BaseModel):
 class ApprovalView(BaseModel):
     request: ApprovalRequest                # GET /scans/{id}/approval 展示
     # 决策通过 POST /scans/{id}/approve（body: ApprovalDecision）提交
+
+class InstallSkillRequest(BaseModel):       # POST /skills（M4）
+    source: str                             # 本地路径或 git URL
+
+class MountMcpRequest(BaseModel):           # POST /mcps（M4）
+    name: str
+    command: list[str]                      # stdio 启动命令
+    trusted: bool = False                   # 显式信任确认（缺省拒绝 → 422）
+
+class McpView(BaseModel):                   # GET /mcps 条目（M4）
+    name: str
+    command: list[str]
+    status: str                             # available / failed / unavailable
+    tool_names: list[str]
+    trusted: bool
 ```
 
 ## §2 用例签名（service 对外接口）
@@ -57,11 +72,20 @@ class ScanService:
     async def get_finding_chain(finding_id: str) -> FindingChain  # GET /findings/{fid}/trace
 
 class AuthService:      # list/create/revoke（M0 已交付；renew 随 M5）
-class PluginService:   # skill / mcp 安装、信任确认（待 B 线契约面，M4 汇合）
-class ReportService:   # gen(scan_id, format) → 文件路径（待 C 线 report，M5 汇合）
 
-组装入口：``service.runtime.open_runtime(db_path, *, ci, http)`` —— api 唯一依赖；
-含启动恢复（遗留 running→paused，authorized/retesting 孤儿重新入队）。
+class PluginService:   # M4 已交付：skills/mcps 安装、挂载（信任确认）、卸载、重启恢复
+    async def list_skills() -> list[SkillMeta]
+    async def install_skill(source: str) -> list[SkillMeta]      # 201 {installed}
+    async def uninstall_skill(name: str) -> None                 # 未装 → 422
+    async def list_mcps() -> list[McpView]                       # 注册 + 实时状态
+    async def mount_mcp(name, command, *, trusted) -> list[str]  # 返回并入池的工具名
+    async def unmount_mcp(name: str) -> None
+    async def restore() -> None                                  # 启动时按注册表重挂 MCP
+
+class ReportService:    # render(scan_id, fmt) → 文件路径（M1 已交付 gen/render）
+
+组装入口：``service.runtime.open_runtime(db_path, *, ci, http, skills_dir)`` —— api 唯一依赖；
+含启动恢复（遗留 running→paused，authorized/retesting 孤儿重新入队）+ MCP 注册表重挂。
 ```
 
 ## §3 错误 → HTTP 映射
@@ -81,6 +105,7 @@ class ReportService:   # gen(scan_id, format) → 文件路径（待 C 线 repor
 - `start_scan` / `retest` 立即返回 `ScanRef`（HTTP 202），进度轮询 `GET /scans/{id}`；SSE 推送二期。
 - **human-in-loop 审批回路（纯 API）**：`GET /scans/{id}/approval` 取审批单 → 人确认 → `POST /scans/{id}/approve` 提交 ApprovalDecision → 授权落库 → scan 继续。CI 模式（`ci: true`）不走此回路，未预授权直接 rejected。
 - CI 预授权：`POST /authorizations` 提前写入授权清单。
+- **插件面（M4）**：`GET/POST/DELETE /skills`、`GET/POST/DELETE /mcps` 全路由收口（M5 OpenAPI 快照门禁的前置条件）。MCP 挂载须显式 `trusted: true`（信任确认），未确认 → 422；注册落 `plugin_registrations` 表，进程重启按注册表重挂（skills 为文件态，天然持久）。
 
 ## §5 OpenAPI 与文档同步
 

@@ -2,7 +2,7 @@
 
 import httpx
 
-from vulnhound.contracts.authz import ApprovalDecision, ApprovalRequest, OutboundRequest
+from vulnhound.contracts.authz import ApprovalDecision, OutboundRequest
 from vulnhound.contracts.service_io import StartScanRequest
 from vulnhound.orchestrator.runner import ScanRunner
 from vulnhound.store.store import SqliteStore
@@ -59,9 +59,8 @@ async def test_submit_unauthorized_awaits(tmp_path):
         row = await runner.submit(StartScanRequest(targets=["http://t/"]))
         assert row.state.value == "awaiting_approval"
         assert guard.sends == []  # 零发包
-        stored = await real.get_scan(row.id)
-        assert stored.error_ctx, "审批单须暂存（error_ctx JSON）"
-        ApprovalRequest.model_validate_json(stored.error_ctx)
+        stored_req = await real.get_approval_request(row.id)
+        assert stored_req.target == "http://t/"  # 审批单须暂存（approval_json）
     finally:
         await _close(runner, real, guard, scheduler)
 

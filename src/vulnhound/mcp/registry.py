@@ -68,7 +68,17 @@ class McpRegistry:
             for t in tools
         ]
 
+    def tools_of(self, name: str) -> list[Tool]:
+        """单个 server 的工具（摘除时从工具池反向移除用）。"""
+        entry = self._servers.get(name)
+        return list(entry[1]) if entry is not None else []
+
     async def remove(self, name: str) -> None:
         entry = self._servers.pop(name, None)
         if entry is not None:
             await entry[0].stop()
+
+    async def aclose(self) -> None:
+        """关停全部子进程（runtime aclose 调用；不清理则 stdio 子进程残留）。"""
+        for name in list(self._servers):
+            await self.remove(name)

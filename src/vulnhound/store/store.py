@@ -25,6 +25,7 @@ from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import (
     AgentTraceRow,
     HttpTraceRow,
+    PluginRegistration,
     ScanEventRow,
     ScanRow,
 )
@@ -191,16 +192,16 @@ class SqliteStore:
     async def save_approval_request(self, scan_id: str, req: ApprovalRequest) -> None:
         async with self._write_lock:
             await self.db.execute(
-                "UPDATE scans SET error_ctx=?, updated_at=? WHERE id=?",
+                "UPDATE scans SET approval_json=?, updated_at=? WHERE id=?",
                 (req.model_dump_json(), _now(), scan_id),
             )
 
     async def get_approval_request(self, scan_id: str) -> ApprovalRequest:
         rows = list(await self.db.execute_fetchall(
-            "SELECT error_ctx FROM scans WHERE id=?", (scan_id,)))
-        if not rows or not rows[0]["error_ctx"]:
+            "SELECT approval_json FROM scans WHERE id=?", (scan_id,)))
+        if not rows or not rows[0]["approval_json"]:
             raise ScanNotFound(scan_id)
-        return ApprovalRequest.model_validate_json(rows[0]["error_ctx"])
+        return ApprovalRequest.model_validate_json(rows[0]["approval_json"])
 
     async def fail_scan(self, scan_id: str, error_ctx: str) -> ScanRow:
         async with self._write_lock:
@@ -273,6 +274,37 @@ class SqliteStore:
         async with self._write_lock:
             await self.db.execute(
                 "DELETE FROM authorizations WHERE target_pattern=?", (target_pattern,)
+            )
+
+    # —— 插件注册（M4）——
+    async def save_plugin_registration(self, reg: PluginRegistration) -> None:
+        ts = reg.created_at or datetime.now(UTC)
+        async with self._write_lock:
+            await self.db.execute(
+                "INSERT INTO plugin_registrations(kind, name, spec_json, trusted,"
+                " created_at) VALUES(?,?,?,?,?)"
+                " ON CONFLICT(kind, name) DO UPDATE SET spec_json=excluded.spec_json,"
+                " trusted=excluded.trusted",
+                (reg.kind, reg.name, json.dumps(reg.spec), int(reg.trusted),
+                 ts.isoformat()),
+            )
+
+    async def list_plugin_registrations(self, kind: str) -> list[PluginRegistration]:
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM plugin_registrations WHERE kind=? ORDER BY name", (kind,)
+        )
+        return [
+            PluginRegistration(
+                kind=r["kind"], name=r["name"], spec=json.loads(r["spec_json"]),
+                trusted=bool(r["trusted"]), created_at=_dt(r["created_at"]),
+            )
+            for r in rows
+        ]
+
+    async def remove_plugin_registration(self, kind: str, name: str) -> None:
+        async with self._write_lock:
+            await self.db.execute(
+                "DELETE FROM plugin_registrations WHERE kind=? AND name=?", (kind, name)
             )
 
     # —— trace（D2）——

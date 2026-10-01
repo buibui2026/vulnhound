@@ -181,6 +181,33 @@ class StoreContractTest(ABC):
         finally:
             await self.close_sut(sut)
 
+    async def test_plugin_registration_roundtrip(self):
+        """插件注册持久化（M4）：save 落库、list 按 kind 过滤、remove 摘除。"""
+        from vulnhound.contracts.rows import PluginRegistration
+
+        sut = await self.make_sut()
+        try:
+            reg = PluginRegistration(
+                kind="mcp", name="contract-echo",
+                spec={"command": ["python", "echo.py"]}, trusted=True,
+            )
+            await sut.save_plugin_registration(reg)
+            hits = [r for r in await sut.list_plugin_registrations("mcp")
+                    if r.name == "contract-echo"]
+            assert len(hits) == 1 and hits[0].trusted and hits[0].spec["command"]
+            skills = await sut.list_plugin_registrations("skill")  # kind 隔离
+            assert not any(r.name == "contract-echo" for r in skills)
+            up = reg.model_copy(update={"trusted": False})  # 同名重存 = 覆盖
+            await sut.save_plugin_registration(up)
+            hits2 = [r for r in await sut.list_plugin_registrations("mcp")
+                     if r.name == "contract-echo"]
+            assert len(hits2) == 1 and hits2[0].trusted is False
+            await sut.remove_plugin_registration("mcp", "contract-echo")
+            assert not any(r.name == "contract-echo"
+                           for r in await sut.list_plugin_registrations("mcp"))
+        finally:
+            await self.close_sut(sut)
+
 
 @dataclass
 class GateHarness:

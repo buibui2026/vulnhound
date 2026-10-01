@@ -11,6 +11,7 @@ M1 范围裁定（记录于汇合报告）：
   （候选保持 candidate 状态可重试），重扫即重建
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Literal, Protocol, cast
@@ -25,7 +26,12 @@ from vulnhound.engine.baseline import fetch_baseline
 from vulnhound.engine.crawler import CrawlConfig, Crawler
 from vulnhound.orchestrator.scheduler import PhaseTask
 
+logger = logging.getLogger(__name__)
+
 ReportHook = Callable[[str], Awaitable[Path]]
+AuxProbe = Callable[[str, str], Awaitable[None]]
+"""插件辅助探测钩子（M4）：RECON 相位调用；出站经 GateKeeper（装配层保证），
+实现方为 service 层（orchestrator 不感知 tools/mcp——边界表）。"""
 FindingStatus = Literal["candidate", "verified", "confirmed",
                         "false_positive", "needs_review"]
 
@@ -62,12 +68,14 @@ class ScanPipelineExecutor:
         *,
         report_hook: ReportHook | None = None,
         crawl_config: CrawlConfig | None = None,
+        aux_probe: AuxProbe | None = None,
     ):
         self._keeper = keeper
         self._store = store
         self._registry = registry
         self._report_hook = report_hook
         self._crawl_config = crawl_config or CrawlConfig()
+        self._aux_probe = aux_probe
         self._sitemaps: dict[str, SiteMap] = {}
         self._candidates: dict[str, list] = {}
 
@@ -76,6 +84,12 @@ class ScanPipelineExecutor:
         if task.phase is ScanPhase.RECON:
             await self._keeper.send(OutboundRequest(
                 url=root, method="GET", initiator="probe", scan_id=task.scan_id))
+            if self._aux_probe is not None:
+                try:  # 插件辅助动作失败不判扫描失败（可插拔）
+                    await self._aux_probe(task.scan_id, root)
+                except Exception:
+                    logger.warning("插件辅助探测失败（不阻塞扫描）scan=%s",
+                                   task.scan_id, exc_info=True)
         elif task.phase is ScanPhase.CRAWL:
             crawler = Crawler(self._keeper.send, config=self._crawl_config)
             self._sitemaps[task.scan_id] = await crawler.crawl(

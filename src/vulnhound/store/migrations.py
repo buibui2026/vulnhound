@@ -6,10 +6,12 @@
 """
 
 import aiosqlite
+from pydantic import ValidationError
 
+from vulnhound.contracts.authz import ApprovalRequest
 from vulnhound.contracts.errors import StoreCorrupted
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS targets(
@@ -42,6 +44,13 @@ CREATE TABLE IF NOT EXISTS agent_traces(
   output_digest TEXT, ts TEXT NOT NULL);
 """
 
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS plugin_registrations(
+  kind TEXT NOT NULL, name TEXT NOT NULL, spec_json TEXT NOT NULL,
+  trusted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+  PRIMARY KEY(kind, name));
+"""
+
 
 async def migrate(db: aiosqlite.Connection, db_path: object) -> None:
     """把库迁到 SCHEMA_VERSION。任何损坏迹象抛 StoreCorrupted（fail-fast）。
@@ -60,7 +69,31 @@ async def migrate(db: aiosqlite.Connection, db_path: object) -> None:
         raise StoreCorrupted(
             f"库完整性检查失败: {check_rows[0][0]}；恢复路径：停止写入，备份 {db_path} 后重建"
         )
-    if version < SCHEMA_VERSION:
-        # 逐级向前：v0（或未记版本的 M0 旧库）→ v1；CREATE IF NOT EXISTS 对旧库无副作用
+    # 逐级向前：v0（或未记版本的 M0 旧库）→ v1 → v2；CREATE IF NOT EXISTS 对旧库无副作用
+    if version < 1:
         await db.executescript(SCHEMA_V1)
-        await db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        version = 1
+    if version < 2:
+        await _migrate_v2(db)
+        version = 2
+    await db.execute(f"PRAGMA user_version={version}")
+
+
+async def _migrate_v2(db: aiosqlite.Connection) -> None:
+    """v2：① 审批单迁独立列 approval_json（error_ctx 只归失败上下文，M0 终审 Important-4）
+    ② 新增 plugin_registrations 表（M4 skills/mcps 注册持久化）。幂等：可重复执行。"""
+    cols = [r[1] for r in await db.execute_fetchall("PRAGMA table_info(scans)")]
+    if "approval_json" not in cols:
+        await db.execute("ALTER TABLE scans ADD COLUMN approval_json TEXT")
+    await db.executescript(SCHEMA_V2)
+    rows = await db.execute_fetchall(
+        "SELECT id, error_ctx FROM scans WHERE error_ctx IS NOT NULL")
+    for r in rows:
+        try:
+            ApprovalRequest.model_validate_json(r["error_ctx"])
+        except ValidationError:
+            continue  # 失败上下文（非审批单），留在 error_ctx
+        await db.execute(
+            "UPDATE scans SET approval_json=error_ctx, error_ctx=NULL WHERE id=?",
+            (r["id"],),
+        )

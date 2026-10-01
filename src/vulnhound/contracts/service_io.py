@@ -57,3 +57,30 @@ class ApprovalView(BaseModel):
     """GET /scans/{id}/approval 展示；决策经 POST /scans/{id}/approve 提交。"""
 
     request: ApprovalRequest
+
+
+# —— M4 插件面 ——
+
+
+class InstallSkillRequest(BaseModel):
+    """POST /skills：从本地路径或 git URL 安装技能目录。"""
+
+    source: str
+
+
+class MountMcpRequest(BaseModel):
+    """POST /mcps：挂载 stdio MCP server。trusted=显式信任确认（缺省拒）。"""
+
+    name: str
+    command: list[str]
+    trusted: bool = False
+
+
+class McpView(BaseModel):
+    """GET /mcps 的条目：注册 + 实时状态。"""
+
+    name: str
+    command: list[str]
+    status: str  # available / failed / unavailable
+    tool_names: list[str]
+    trusted: bool

@@ -26,7 +26,12 @@ from vulnhound.contracts.engine import (
 )
 from vulnhound.contracts.llm import LLMMessage, LLMResponse
 from vulnhound.contracts.results import Evidence, Finding
-from vulnhound.contracts.rows import AgentTraceRow, HttpTraceRow, ScanRow
+from vulnhound.contracts.rows import (
+    AgentTraceRow,
+    HttpTraceRow,
+    PluginRegistration,
+    ScanRow,
+)
 from vulnhound.contracts.service_io import FindingChain, TraceView
 from vulnhound.contracts.state import ScanEvent, ScanPhase, ScanState
 from vulnhound.contracts.tools import Permission, ToolCtx, ToolResult
@@ -124,6 +129,16 @@ class Store(Protocol):
     async def list_authorizations(self) -> list[AuthorizationRecord]: ...
 
     async def revoke_authorization(self, target_pattern: str) -> None: ...
+
+    # —— 插件注册（M4：skills/mcps 持久化）——
+    async def save_plugin_registration(self, reg: PluginRegistration) -> None: ...
+    # 同名（kind+name）重存 = 覆盖
+
+    async def list_plugin_registrations(
+        self, kind: str
+    ) -> list[PluginRegistration]: ...
+
+    async def remove_plugin_registration(self, kind: str, name: str) -> None: ...
 
     # —— trace（D2，不变量 D 的落点）——
     async def append_http_trace(self, row: HttpTraceRow) -> str: ...  # 返回 trace_id

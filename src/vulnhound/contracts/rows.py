@@ -1,6 +1,7 @@
 """存储行契约：store 落库的行类型即跨模块契约（docs/contracts/01 §6）。"""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -59,3 +60,17 @@ class AgentTraceRow(BaseModel):
     tokens_out: int
     output_digest: str
     ts: datetime
+
+
+class PluginRegistration(BaseModel):
+    """plugin_registrations 表行（M4）：skills/mcps 注册持久化。
+
+    kind=skill 时 spec 为 {"source": 路径或 URL}；kind=mcp 时为
+    {"command": [启动命令]}。trusted 仅对 mcp 有意义（挂载信任确认）。
+    """
+
+    kind: Literal["skill", "mcp"]
+    name: str
+    spec: dict
+    trusted: bool = False
+    created_at: datetime | None = None  # store 落库时补齐；查询视图必填
