@@ -170,7 +170,12 @@ def test_package_reexports_all_domains():
                  "DenyReason", "GuardDecision", "Permission", "ToolCtx", "ToolError", "ToolResult",
                  "ToolCall", "LLMMessage", "Usage", "LLMResponse", "ScanRow", "ScanEventRow",
                  "HttpTraceRow", "AgentTraceRow", "StartScanRequest", "ScanRef", "ScanSnapshot",
-                 "TraceView", "ApprovalView"):
+                 "TraceView", "ApprovalView",
+                 # B 线补充：四角色 I/O（docs/contracts/03）与技能域（docs/contracts/01 §8）
+                 "ReconTask", "ReconOutput", "AttackTask", "AttackOutput",
+                 "TriageTask", "TriageOutput", "ReportTask", "ReportOutput",
+                 "EntryDecision", "LoginPlan", "NarrativeSection",
+                 "SkillMeta", "SkillContent"):
         assert hasattr(c, name), f"contracts 缺少导出: {name}"
 
 
