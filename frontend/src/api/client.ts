@@ -104,3 +104,90 @@ export const api = {
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   del: <T>(path: string) => request<T>('DELETE', path),
 }
+
+/* ===== 领域端点（E 线 T5：目标与授权 + 审批中心 + 发起扫描） =====
+ * 字段与后端 pydantic 模型一一对应：
+ * targets/checks ← routes_targets.py / routes_checks.py（Task 1 新增）
+ * scans/approvals/authorizations ← routes_scans.py / routes_authz.py（既有） */
+
+export interface TargetView {
+  url: string
+  connection_status: 'connected' | 'error' | 'unknown'
+  auth_status: 'authorized' | 'expired' | 'unauthorized'
+  expires_at: string | null
+}
+
+export interface ProbeResult {
+  reachable: boolean
+  status: number
+  latency_ms: number
+  server: string
+}
+
+export interface CheckView {
+  id: string
+  name: string
+  severity: 'critical' | 'high' | 'medium' | 'low'
+  applies_to: string[]
+  destructive: boolean
+  enabled: boolean
+}
+
+export interface ScanSnapshot {
+  scan_id: string
+  target: string
+  state: string
+  phase: string | null
+  findings_summary: Record<string, number>
+  progress: Record<string, number>
+}
+
+export interface ScanRef {
+  scan_id: string
+  state: string
+}
+
+export interface ApprovalRequestView {
+  target: string
+  scope: { exclude_paths: string[]; max_rate: number }
+  requested_check_ids: string[]
+  expires_options: number[]
+}
+
+export interface ApprovalView {
+  request: ApprovalRequestView
+}
+
+export interface AuthorizationRecord {
+  target_pattern: string
+  scope?: { exclude_paths?: string[]; max_rate?: number }
+  allowed_check_ids: string[] | 'all'
+  expires_at: string
+  approved_by: string
+  notes?: string | null
+}
+
+export const apiTargets = {
+  list: () => api.get<TargetView[]>('/targets'),
+  probe: (url: string) => api.post<ProbeResult>('/targets/probe', { url }),
+}
+
+export const apiChecks = {
+  list: () => api.get<CheckView[]>('/checks'),
+}
+
+export const apiScans = {
+  /** 后端 GET /scans 暂无 states 过滤参数——awaiting 筛选在调用方做 */
+  list: () => api.get<ScanSnapshot[]>('/scans'),
+  start: (req: { targets: string[]; checks?: string[] | null; ci?: boolean; max_concurrency?: number }) =>
+    api.post<ScanRef>('/scans', req),
+  approval: (scanId: string) => api.get<ApprovalView>(`/scans/${scanId}/approval`),
+  decide: (scanId: string, decision: { approved: boolean; approved_check_ids: string[]; ttl_days: number }) =>
+    api.post<ScanRef>(`/scans/${scanId}/approve`, decision),
+}
+
+export const apiAuthz = {
+  list: () => api.get<AuthorizationRecord[]>('/authorizations'),
+  create: (rec: AuthorizationRecord) => api.post<{ status: string }>('/authorizations', rec),
+  revoke: (targetPattern: string) => api.del<{ status: string }>(`/authorizations/${targetPattern}`),
+}
