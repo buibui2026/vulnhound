@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VulnHound 面板原型 v3（多页流程式）</title>
+<!--
+  PROTOTYPE v3 — 流程向导式多页面（hash 路由，单文件一次性原型）
+  页面动线：登录 → 目标与授权(连接/测试/授权) → 发起扫描 → 扫描列表 → 扫描详情(SSE) → 报告
+  每个操作标注后端接口；[新增] 标记 = 现有 API 缺口，待 spec 确认
+  设计系统：cross-product-ui-design-system（亮色默认/令牌分层/品牌色只做动作）
+-->
+<style>
+/* ===== 视觉令牌 ===== */
+:root{
+  --brand-50:#eef4ff;--brand-100:#d9e6ff;--brand-200:#bcd3ff;--brand-400:#578dff;
+  --brand-500:#2f66f5;--brand-600:#1f4ee0;
+  --gray-50:#f6f7f9;--gray-100:#f0f1f3;--gray-200:#e5e7eb;--gray-300:#d1d5db;
+  --gray-400:#9ca3af;--gray-500:#6b7280;--gray-600:#4b5563;--gray-900:#1a1a1a;
+  --green-600:#15803d;--green-50:#f0fdf4;--green-100:#dcfce7;
+  --amber-600:#b45309;--amber-50:#fffbeb;--amber-100:#fef3c7;
+  --red-600:#b91c1c;--red-50:#fef2f2;--red-100:#fee2e2;
+  --blue-600:#1d4ed8;--blue-50:#eff6ff;--blue-100:#dbeafe;
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--sp-8:32px;
+  --r-sm:4px;--r-md:6px;--r-lg:8px;
+  --shadow-sm:0 1px 2px rgba(16,24,40,.05);--shadow-md:0 4px 12px rgba(16,24,40,.10);
+  --font-ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  --font-mono:"SF Mono","Fira Code",ui-monospace,Consolas,monospace;
+}
+/* ===== 语义令牌 ===== */
+:root{
+  --page-bg:var(--gray-50);--surface:#fff;--surface-subtle:var(--gray-50);
+  --text-1:var(--gray-900);--text-2:var(--gray-500);--text-3:var(--gray-400);
+  --border:var(--gray-200);--border-subtle:var(--gray-100);
+  --action:var(--brand-500);--action-h:var(--brand-600);
+}
+body.dark{
+  --page-bg:#0e1013;--surface:#16181d;--surface-subtle:#1c1f26;
+  --text-1:#f3f4f6;--text-2:#9ca3af;--text-3:#6b7280;
+  --border:rgba(255,255,255,.10);--border-subtle:rgba(255,255,255,.06);
+  --action:var(--brand-400);--action-h:var(--brand-200);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--font-ui);background:var(--page-bg);color:var(--text-1);font-size:14px;line-height:1.5}
+.mono{font-family:var(--font-mono)}
+:focus-visible{outline:none;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--action)}
+
+/* ===== 按钮 ===== */
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-md);padding:7px 16px;
+  font-size:13px;font-weight:500;cursor:pointer;border:1px solid transparent;transition:background .12s}
+.btn-primary{background:var(--action);color:#fff}.btn-primary:hover{background:var(--action-h)}
+.btn-secondary{background:var(--surface);color:var(--text-1);border-color:var(--border)}
+.btn-secondary:hover{background:var(--surface-subtle)}
+.btn-danger{background:var(--surface);color:var(--red-600);border-color:var(--red-100)}
+.btn-danger:hover{background:var(--red-50)}
+.btn-sm{padding:4px 10px;font-size:12px}
+
+/* ===== 徽章（文字+点双编码） ===== */
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:500;border:1px solid transparent;white-space:nowrap}
+.badge .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.bg-gray  {background:var(--gray-100);color:var(--gray-600)}
+.bg-amber {background:var(--amber-50);color:var(--amber-600);border-color:var(--amber-100)}
+.bg-green {background:var(--green-50);color:var(--green-600);border-color:var(--green-100)}
+.bg-blue  {background:var(--blue-50);color:var(--blue-600);border-color:var(--blue-100)}
+.bg-red   {background:var(--red-50);color:var(--red-600);border-color:var(--red-100)}
+.pulse{animation:pl 1.6s ease-in-out infinite}@keyframes pl{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+/* ===== 应用壳：左侧控制面板 + 内容 ===== */
+.shell{display:flex;min-height:100vh}
+.sidebar{width:224px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.sidebar .logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;
+  padding:var(--sp-5) var(--sp-5) var(--sp-4);border-bottom:1px solid var(--border-subtle)}
+.sidebar .logo svg{color:var(--action)}
+.sidebar .sec{padding:var(--sp-4) var(--sp-3);flex:1;overflow-y:auto}
+.sidebar .sec h5{font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.8px;
+  font-weight:500;padding:0 10px;margin-bottom:6px}
+.sidebar nav{display:flex;flex-direction:column;gap:2px}
+.sidebar nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-md);
+  font-size:13px;color:var(--text-2);cursor:pointer}
+.sidebar nav a svg{flex-shrink:0}
+.sidebar nav a:hover{background:var(--surface-subtle);color:var(--text-1)}
+.sidebar nav a.on{background:var(--brand-50);color:var(--action);font-weight:500}
+body.dark .sidebar nav a.on{background:rgba(47,102,245,.15)}
+.sidebar .foot{padding:var(--sp-3);border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:6px}
+.sidebar .foot .who{font-size:11px;color:var(--text-3);padding:0 10px}
+.content{flex:1;width:100%;max-width:960px;margin:0 auto;padding:var(--sp-8) var(--sp-8) 120px;min-width:0}
+
+/* ===== 步骤条（流程指示） ===== */
+.steps{display:flex;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-6)}
+.step{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-3)}
+.step .n{width:22px;height:22px;border-radius:50%;border:1px solid var(--border);display:flex;
+  align-items:center;justify-content:center;font-size:11px;background:var(--surface)}
+.step.done{color:var(--text-2)} .step.done .n{border-color:var(--green-600);color:var(--green-600);background:var(--green-50)}
+.step.now{color:var(--action);font-weight:500}.step.now .n{border-color:var(--action);color:var(--action);background:var(--brand-50)}
+.step-arrow{color:var(--gray-300)}
+
+/* ===== 卡片/表单/表格 ===== */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  padding:var(--sp-5);box-shadow:var(--shadow-sm);margin-bottom:var(--sp-4)}
+.card h3{font-size:14px;font-weight:600;margin-bottom:var(--sp-3)}
+.card .hint{font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)}
+.field{margin-bottom:var(--sp-4)}
+.field label{display:block;font-size:13px;font-weight:500;margin-bottom:6px}
+.field input[type=text],.field input[type=password],.field select,.field textarea{
+  width:100%;background:var(--surface);color:var(--text-1);border:1px solid var(--border);
+  border-radius:var(--r-md);padding:8px 12px;font-size:13px;font-family:inherit}
+.field textarea{min-height:72px;resize:vertical}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0}
+.check .desc{font-size:11px;color:var(--text-3)}
+input[type=checkbox]{accent-color:var(--action);width:15px;height:15px}
+.upload-zone{border:2px dashed var(--border);border-radius:var(--r-lg);padding:var(--sp-8);
+  text-align:center;cursor:pointer;transition:border-color .12s,background .12s}
+.upload-zone:hover{border-color:var(--action);background:var(--brand-50)}
+body.dark .upload-zone:hover{background:rgba(47,102,245,.08)}
+.upload-zone .big{font-size:13px;font-weight:500;margin-bottom:4px}
+.upload-zone .sub{font-size:12px;color:var(--text-2)}
+.upload-zone svg{color:var(--text-3);margin-bottom:8px}
+.upload-ok{display:flex;align-items:center;gap:10px;border:1px solid var(--green-100);
+  background:var(--green-50);border-radius:var(--r-md);padding:10px 14px;margin-top:12px;font-size:13px}
+.upload-ok svg{color:var(--green-600)}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px;background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden}
+.tbl th{text-align:left;color:var(--text-2);font-weight:500;padding:8px 12px;font-size:12px;
+  border-bottom:1px solid var(--border);background:var(--surface-subtle)}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--border-subtle)}
+.tbl tr:last-child td{border:0}.tbl tr:hover td{background:var(--surface-subtle)}
+.api-tag{display:inline-block;font-family:var(--font-mono);font-size:10px;color:var(--text-3);
+  border:1px solid var(--border);border-radius:var(--r-sm);padding:0 6px;margin-left:6px;vertical-align:1px}
+.api-tag.new{color:var(--amber-600);border-color:var(--amber-100);background:var(--amber-50)}
+.pagefoot{margin-top:var(--sp-4);padding-top:var(--sp-3);border-top:1px dashed var(--border);
+  font-size:11px;color:var(--text-3);line-height:1.8}
+.pagefoot b{color:var(--text-2);font-weight:500}
+
+/* ===== 登录页 ===== */
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--page-bg)}
+.login-card{width:380px;background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:var(--sp-8);box-shadow:var(--shadow-md)}
+.login-card .logo{display:flex;align-items:center;gap:10px;justify-content:center;font-size:18px;font-weight:600;margin-bottom:4px}
+.login-card .logo svg{color:var(--action)}
+.login-card .sub{text-align:center;font-size:12px;color:var(--text-2);margin-bottom:var(--sp-6)}
+.login-note{margin-top:var(--sp-4);font-size:11px;color:var(--text-3);text-align:center;line-height:1.7}
+
+/* ===== 详情页 · 富时间线 ===== */
+.detail-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:var(--sp-5)}
+.phasebar{display:flex;gap:4px;margin:var(--sp-2) 0 var(--sp-5)}
+.phasebar .p{flex:1;height:4px;border-radius:2px;background:var(--gray-200)}
+.phasebar .p.done{background:var(--green-600)}.phasebar .p.now{background:var(--action)}
+.tl{border-left:2px solid var(--border);margin-left:8px;padding-left:0}
+.tl-ev{position:relative;padding:0 0 var(--sp-2) var(--sp-5)}
+.tl-ev::before{content:'';position:absolute;left:-7px;top:6px;width:12px;height:12px;
+  border-radius:50%;background:var(--surface);border:2px solid var(--gray-300);z-index:1}
+.tl-ev.ok::before{border-color:var(--green-600);background:var(--green-50)}
+.tl-ev.now::before{border-color:var(--action);background:var(--brand-50)}
+.tl-ev .row1{display:flex;align-items:baseline;gap:10px}
+.tl-ev .ts{font-family:var(--font-mono);font-size:11px;color:var(--text-3);min-width:58px}
+.tl-ev .nm{font-weight:600;font-size:13px;color:var(--text-1)}
+.tl-ev .tag{font-size:11px;color:var(--text-3)}
+.tl-ev .bd{margin-top:4px;background:var(--surface-subtle);border:1px solid var(--border-subtle);
+  border-radius:var(--r-sm);padding:8px 12px;font-family:var(--font-mono);font-size:11px;
+  line-height:1.7;color:var(--text-2);overflow-x:auto}
+.tl-ev .bd .hl{color:var(--text-1);font-weight:500}
+.tl-ev .bd .ok{color:var(--green-600)}
+.tl-ev .bd .err{color:var(--red-600)}
+.tl-ev .bd .k{color:var(--action)}
+.tl-ev .bd .dim{color:var(--text-3)}
+.tl-ev .cnt{display:inline-flex;gap:6px;margin-left:8px;vertical-align:1px}
+.trace-line{display:flex;gap:10px;font-family:var(--font-mono);font-size:11.5px;padding:2px 0}
+.trace-line .ts{color:var(--text-3)}.trace-line .ini{min-width:130px;color:var(--text-2)}
+.ok{color:var(--green-600)}.err{color:var(--red-600)}
+.sev-high{color:var(--red-600);font-weight:600}.sev-medium{color:var(--amber-600);font-weight:600}
+
+/* ===== 报告页 ===== */
+.rep-toolbar{display:flex;gap:var(--sp-2);margin-bottom:var(--sp-4);align-items:center}
+.rep-body{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  padding:var(--sp-6);font-size:13px;line-height:1.8}
+.rep-body h2{font-size:16px;margin-bottom:var(--sp-2)}
+.rep-body table{margin:var(--sp-3) 0}
+.rep-body code{background:var(--surface-subtle);padding:1px 5px;border-radius:3px;font-size:12px}
+
+/* ===== Agent 执行流时间线 ===== */
+.ev{display:flex;gap:12px;padding:6px 0;position:relative;font-size:12px}
+.ev .ic{width:28px;height:28px;border-radius:var(--r-md);display:flex;align-items:center;
+  justify-content:center;flex-shrink:0;z-index:1;font-size:13px}
+.ev .ic.task{background:var(--brand-50);color:var(--action)}
+.ev .ic.llm{background:var(--purple-bg,#f3e8ff);color:var(--purple-tx,#7c3aed)}
+.ev .ic.tool{background:var(--blue-50);color:var(--blue-600)}
+.ev .ic.ok{background:var(--green-50);color:var(--green-600)}
+.ev .ic.warn{background:var(--amber-50);color:var(--amber-600)}
+.ev::before{content:'';position:absolute;left:14px;top:34px;bottom:-6px;width:1px;background:var(--border)}
+.ev:last-child::before{display:none}
+.ev .bd{flex:1;min-width:0}
+.ev .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ev .hd b{font-size:12px;font-weight:600}
+.ev .hd .ts{font-size:10px;color:var(--text-3);font-family:var(--font-mono)}
+.ev .hd .tok{font-size:10px;color:var(--text-3);font-family:var(--font-mono);margin-left:auto}
+.ev .dt{margin-top:4px;background:var(--surface-subtle);border:1px solid var(--border-subtle);
+  border-radius:var(--r-sm);padding:8px 10px;font-family:var(--font-mono);font-size:11px;
+  line-height:1.6;color:var(--text-2);overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+.ev .dt .hl{color:var(--text-1)}
+.ev .dt .k{color:var(--action)}
+.ev .dt .s{color:var(--green-600)}
+
+/* ===== 底部工具栏（原型工具） ===== */
+#proto-bar{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:600;
+  background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:6px 8px 6px 16px;
+  display:flex;gap:10px;align-items:center;box-shadow:var(--shadow-md);font-size:12px}
+#proto-bar button{background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--r-sm);
+  padding:3px 10px;cursor:pointer;color:var(--text-1)}
+#proto-bar .pages{display:flex;gap:4px}
+#proto-bar .pages button.on{background:var(--brand-50);color:var(--action);border-color:var(--brand-100);font-weight:500}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="proto-bar">
+  <span style="color:var(--text-3)">原型页面：</span>
+  <div class="pages" id="page-btns"></div>
+  <button id="theme">🌙</button>
+</div>
+<script>
+const I={
+ shield:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>',
+ plus:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>',
+ doc:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+ radar:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 12 8 8"/><path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20Z" transform="rotate(45 12 12)"/></svg>',
+ scan2:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>',
+ hand:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+ db:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+ cpu:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>',
+ server:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>',
+ up:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>',
+ ck:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+ pkg:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>',
+ logout:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
+ plug:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>',
+};
+const badge=(cls,txt,pulse=false)=>`<span class="badge bg-${cls}"><span class="dot ${pulse?'pulse':''}"></span>${txt}</span>`;
+const API=(m,p,newApi=false)=>`<span class="api-tag ${newApi?'new':''}">${m} ${p}${newApi?' 新增':''}</span>`;
+const CHECKS=[
+ ['sensitive-files','敏感信息泄露（.git/.env/备份）','medium'],
+ ['sqli-error','SQL 注入 · 报错型','high'],
+ ['sqli-blind-time','SQL 注入 · 时间盲注','high'],
+ ['xss-reflected','XSS · 反射型','high'],
+ ['cmd-injection','命令注入','high'],
+ ['file-inclusion','文件包含 LFI','high'],
+ ['file-upload','文件上传','high'],
+];
+const navItem=(h,ico,txt,active)=>`<a class="${active?'on':''}" onclick="go('${h}')">${ico}${txt}</a>`;
+const shell=(active,body)=>`
+<div class="shell">
+ <aside class="sidebar">
+  <div class="logo">${I.shield} VulnHound</div>
+  <div class="sec">
+   <h5>工作流</h5>
+   <nav>
+    ${navItem('#/targets',I.plug,'目标与授权',active==='targets')}
+    ${navItem('#/new',I.scan2,'发起扫描',active==='new')}
+    ${navItem('#/scans',I.radar,'扫描',active==='scans')}
+   </nav>
+   <h5 style="margin-top:16px">人工介入</h5>
+   <nav>
+    ${navItem('#/approvals',I.hand,'审批中心'+(active==='approvals'?'':' <span style="margin-left:auto;background:var(--amber-100);color:var(--amber-600);border-radius:999px;padding:0 7px;font-size:11px;font-weight:600">1</span>'),active==='approvals')}
+   </nav>
+   <h5 style="margin-top:16px">能力</h5>
+   <nav>
+    ${navItem('#/vulndb',I.db,'漏洞库',active==='vulndb')}
+    ${navItem('#/runtime',I.cpu,'Agent Runtime',active==='runtime')}
+    ${navItem('#/mcp',I.server,'MCP Server',active==='mcp')}
+    ${navItem('#/skills',I.pkg,'Skill',active==='skills')}
+   </nav>
+   <h5 style="margin-top:16px">输出</h5>
+   <nav>
+    ${navItem('#/scan/c9a4f3/report',I.doc,'报告',active==='report')}
+   </nav>
+  </div>
+  <div class="foot">
+   <div class="who">admin · 本地会话</div>
+   <a onclick="go('#/login')" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;font-size:13px;color:var(--text-2);cursor:pointer">${I.logout} 退出登录</a>
+  </div>
+ </aside>
+ <main class="content">${body}</main>
+</div>`;
+
+/* ============ ① 登录页 ============ */
+function pgLogin(){return `
+<div class="login-wrap"><div class="login-card">
+ <div class="logo">${I.shield} VulnHound</div>
+ <div class="sub">Web 外部站点漏洞扫描系统</div>
+ <div class="field"><label>用户名</label><input type="text" placeholder="admin"></div>
+ <div class="field"><label>密码</label><input type="password" placeholder="••••••••"></div>
+ <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="go('#/targets')">登 录</button>
+ <div class="login-note">仅当配置 <span class="mono">VH_PANEL_USER / VH_PANEL_PASS</span> 时启用登录门槛；
+ 未配置时本地直接进入（保持本地工具零摩擦）。<br>${API('POST','/auth/login',true)}</div>
+</div></div>`}
+
+/* ============ ② 目标与授权页 ============ */
+function pgTargets(){return shell('targets',`
+<div class="steps">
+ <span class="step now"><span class="n">1</span>添加目标</span><span class="step-arrow">→</span>
+ <span class="step now"><span class="n">2</span>测试连接</span><span class="step-arrow">→</span>
+ <span class="step now"><span class="n">3</span>获得授权</span><span class="step-arrow">→</span>
+ <span class="step"><span class="n">4</span>发起扫描</span>
+</div>
+
+<div class="card">
+ <h3>添加目标系统</h3>
+ <div class="hint">录入要扫描的 Web 站点；同一目标可多次扫描，授权一次长期有效。</div>
+ <div class="field"><label>目标 URL</label><input type="text" class="mono" placeholder="http://192.168.1.20:8080/"></div>
+ <div style="display:flex;gap:8px">
+  <button class="btn btn-secondary" onclick="this.textContent='✓ 可达 · 200 · 38ms'">测试连接 ${API('POST','/targets/probe',true)}</button>
+  <button class="btn btn-primary" onclick="go('#/authorize')">添加并配置授权</button>
+ </div>
+</div>
+
+<div class="card">
+ <h3>已登记目标（3）</h3>
+ <table class="tbl">
+  <tr><th>目标</th><th>连接</th><th>授权状态</th><th>有效期</th><th></th></tr>
+  <tr><td class="mono">http://localhost:8080/</td>
+      <td>${badge('green','可达')}</td>
+      <td>${badge('green','已授权 · 5 项')}</td><td>30 天</td>
+      <td><button class="btn btn-secondary btn-sm" onclick="go('#/new')">发起扫描</button></td></tr>
+  <tr><td class="mono">http://192.168.1.20:9001/</td>
+      <td>${badge('green','可达')}</td>
+      <td>${badge('amber','待审批')}</td><td>—</td>
+      <td><button class="btn btn-secondary btn-sm" onclick="go('#/authorize')">配置授权</button></td></tr>
+  <tr><td class="mono">https://demo.example.com/</td>
+      <td>${badge('red','不可达')}</td>
+      <td>${badge('gray','未授权')}</td><td>—</td>
+      <td><button class="btn btn-secondary btn-sm">重试连接</button></td></tr>
+ </table>
+</div>
+
+<div class="card">
+ <h3>授权记录 ${API('GET','/authorizations')}</h3>
+ <table class="tbl">
+  <tr><th>授权范围</th><th>检测项</th><th>批准人</th><th>到期</th><th></th></tr>
+  <tr><td class="mono">http://localhost:8080/*</td><td>5 项（不含 file-upload）</td>
+      <td class="mono">api:yangkun</td><td>2026-10-31</td>
+      <td><button class="btn btn-danger btn-sm">撤销 ${API('DELETE','/authorizations/{p}')}</button></td></tr>
+ </table>
+ <div class="pagefoot" style="border:0;padding-top:8px"><b>本页接口：</b>GET /targets <b>新增</b>（目标登记表，现仅库表无端点）· POST /targets/probe <b>新增</b>（连通性预检）· POST /authorizations · DELETE /authorizations/{pattern}</div>
+</div>`)}
+
+/* ============ ②b 授权配置页 ============ */
+function pgAuthorize(){return shell('targets',`
+<div class="steps">
+ <span class="step done"><span class="n">✓</span>添加目标</span><span class="step-arrow">→</span>
+ <span class="step done"><span class="n">✓</span>测试连接</span><span class="step-arrow">→</span>
+ <span class="step now"><span class="n">3</span>获得授权</span><span class="step-arrow">→</span>
+ <span class="step"><span class="n">4</span>发起扫描</span>
+</div>
+<div class="card">
+ <h3>授权配置 · <span class="mono" style="font-weight:400">http://192.168.1.20:9001/</span></h3>
+ <div class="hint">勾选允许对该目标执行的检测项——这是 human-in-loop 的核心：未勾选的检测在扫描时将被跳过并在报告中注明。带 ⚠ 的检测会对目标产生写入性动作。</div>
+ ${CHECKS.map(([id,name,sev])=>`
+  <div class="check"><input type="checkbox" ${id!=='file-upload'?'checked':''}>
+   <span>${name}</span>
+   <span class="desc mono">${id}</span>
+   ${id==='file-upload'?'<span style="color:var(--red-600);font-size:11px">⚠ destructive</span>':`<span class="sev-${sev}" style="font-size:11px">${sev}</span>`}
+  </div>`).join('')}
+ <div class="field" style="margin-top:12px"><label>有效期</label>
+  <select style="width:200px"><option>30 天</option><option>7 天</option><option>90 天</option></select></div>
+ <div style="display:flex;gap:8px">
+  <button class="btn btn-primary" onclick="go('#/new')">保存并继续 ${API('POST','/authorizations')}</button>
+  <button class="btn btn-secondary" onclick="go('#/targets')">稍后再说</button>
+ </div>
+</div>`)}
+
+/* ============ ③ 发起扫描 ============ */
+function pgNew(){return shell('new',`
+<div class="steps">
+ <span class="step done"><span class="n">✓</span>添加目标</span><span class="step-arrow">→</span>
+ <span class="step done"><span class="n">✓</span>测试连接</span><span class="step-arrow">→</span>
+ <span class="step done"><span class="n">✓</span>获得授权</span><span class="step-arrow">→</span>
+ <span class="step now"><span class="n">4</span>发起扫描</span>
+</div>
+<div class="card">
+ <h3>发起扫描</h3>
+ <div class="hint">从未授权目标发起时，扫描会停在「待审批」等你批准——这正是系统的安全门。${API('POST','/scans')}</div>
+ <div class="field"><label>选择目标（已授权目标预选）</label>
+  <div class="check"><input type="checkbox" checked><span class="mono">http://localhost:8080/</span> ${badge('green','已授权')}</div>
+  <div class="check"><input type="checkbox"><span class="mono">http://192.168.1.20:9001/</span> ${badge('amber','将触发审批')}</div>
+ </div>
+ <div class="field"><label>检测项（默认取授权范围）</label>
+  <div class="check"><input type="checkbox" checked><span>按授权清单全量执行</span></div>
+ </div>
+ <div class="check" style="margin-bottom:16px"><input type="checkbox"><span>CI 模式</span>
+  <span class="desc">未预授权直接拒绝（fail-closed），适合自动化流水线</span></div>
+ <button class="btn btn-primary" onclick="go('#/scan/a3f8c2')">开始扫描 →</button>
+</div>`)}
+
+/* ============ ④ 扫描列表 ============ */
+function pgScans(){return shell('scans',`
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+ <h2 style="font-size:18px;font-weight:600">扫描</h2>
+ <button class="btn btn-primary" onclick="go('#/new')">${I.plus} 发起扫描</button>
+</div>
+<table class="tbl">
+ <tr><th>目标</th><th>状态</th><th>阶段</th><th>出站请求</th><th>时间</th><th></th></tr>
+ <tr><td class="mono">http://localhost:8080/</td>${'<td>'+badge('blue','running',true)+'</td>'}<td class="mono">detect（4/7）</td><td>37</td><td>14:02</td>
+  <td><button class="btn btn-secondary btn-sm" onclick="go('#/scan/a3f8c2')">详情</button></td></tr>
+ <tr><td class="mono">http://localhost:8080/</td><td>${badge('amber','awaiting_approval')}</td><td>—</td><td>0</td><td>14:05</td>
+  <td><button class="btn btn-primary btn-sm" onclick="go('#/scan/b7d1e9')">去审批</button></td></tr>
+ <tr><td class="mono">http://192.168.1.20:9001/</td><td>${badge('green','completed')}</td><td class="mono">report</td><td>12</td><td>13:47</td>
+  <td><button class="btn btn-secondary btn-sm" onclick="go('#/scan/c9a4f3/report')">${I.doc} 报告</button></td></tr>
+ <tr><td class="mono">http://t.internal/</td><td>${badge('red','rejected')}</td><td>—</td><td>0</td><td>13:31</td>
+  <td><span style="font-size:11px;color:var(--text-3)">CI 未授权被拒</span></td></tr>
+</table>
+<div class="pagefoot"><b>本页接口：</b>GET /scans（5s 轮询）· 各行操作进入详情页</div>`)}
+
+/* ============ ⑤ 扫描详情（SSE） ============ */
+function pgDetail(){return shell('scans',`
+<div class="detail-head">
+ ${badge('blue','running',true)}
+ <span class="mono" style="color:var(--text-2)">a3f8c2</span>
+ <span class="mono" style="color:var(--text-2)">http://localhost:8080/</span>
+ <span style="font-size:12px;color:var(--text-2)">37 reqs · SSE 连接中 ${API('GET','/scans/{id}/events',true)}</span>
+</div>
+<div class="phasebar">
+ <i class="p done"></i><i class="p done"></i><i class="p done"></i><i class="p now"></i><i class="p"></i><i class="p"></i><i class="p"></i>
+</div>
+
+<div class="card">
+ <h3>执行时间线</h3>
+ <div class="tl">
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:11</span><span class="nm">created</span><span class="tag">扫描记录已建</span></div>
+   <div class="bd"><span class="k">POST /scans</span> {"targets":["http://localhost:8080/"], "checks":["sensitive-files","sqli-error",…]}</div>
+  </div>
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:11</span><span class="nm">awaiting_approval</span><span class="tag">查授权清单未命中 · human-in-loop 卡点</span></div>
+   <div class="bd"><span class="dim">审批单生成:</span> 目标 http://localhost:8080/ · 请求 5 检测项 · 有效期选项 [7, 30, 90]</div>
+  </div>
+  <div class="tl-ev ok">
+   <div class="row1"><span class="ts">14:02:30</span><span class="nm">authorized</span><span class="tag">人工批准 5 检测项</span></div>
+   <div class="bd"><span class="k">approve</span> {"approved":true, "approved_check_ids":["sensitive-files","sqli-error","sqli-blind-time","xss-reflected","cmd-injection"], "ttl_days":30}<br>
+<span class="dim">→ 授权清单写入 D1 ·</span> <span class="ok">target http://localhost:8080/* · max_rate 5 req/s</span></div>
+  </div>
+  <div class="tl-ev ok">
+   <div class="row1"><span class="ts">14:02:33</span><span class="nm">recon</span><span class="tag">连通性探测 + 登录</span></div>
+   <div class="bd"><span class="k">probe</span> GET / → <span class="ok">200</span> 38ms · Server: Apache/2.4.7 · PHP/5.5.9<br>
+<span class="k">login</span> POST /login.php (admin•••) → <span class="ok">200</span> · PHPSESSID=abc123… <span class="ok">✓ 会话建立</span></div>
+  </div>
+  <div class="tl-ev ok">
+   <div class="row1"><span class="ts">14:02:41</span><span class="nm">crawl</span><span class="tag">BFS 同源 · 3 页</span>
+    <span class="cnt">${badge('green','6 入口')}</span></div>
+   <div class="bd"><span class="dim">发现入口:</span><br>
+&nbsp;&nbsp;<span class="hl">url</span>&nbsp;&nbsp;&nbsp;&nbsp;GET /vulnerabilities/sqli/?id=1 <span class="dim">· query[id]</span><br>
+&nbsp;&nbsp;<span class="hl">url</span>&nbsp;&nbsp;&nbsp;&nbsp;GET /vulnerabilities/xss_r/?name=test <span class="dim">· query[name]</span><br>
+&nbsp;&nbsp;<span class="hl">form</span>&nbsp;&nbsp;&nbsp;POST /vulnerabilities/exec/ <span class="dim">· form[ip]</span><br>
+&nbsp;&nbsp;<span class="hl">upload</span>&nbsp;POST /vulnerabilities/upload/ <span class="dim">· form[MAX_FILE_SIZE,file]</span><br>
+&nbsp;&nbsp;<span class="hl">login</span>&nbsp;&nbsp;POST /login.php <span class="dim">· form[username,password] · 跳过（会话自举口）</span><br>
+&nbsp;&nbsp;<span class="hl">url</span>&nbsp;&nbsp;&nbsp;&nbsp;GET /setup.php <span class="dim">· 静态页</span><br>
+<span class="dim">外域跳过:</span> http://www.dvwa.co.uk/ · 1 个</div>
+  </div>
+  <div class="tl-ev ok">
+   <div class="row1"><span class="ts">14:02:44</span><span class="nm">analyze</span><span class="tag">Recon Agent · 3 轮 LLM</span>
+    <span class="cnt">${badge('green','5 可测 · 1 跳过')}</span>
+    <a onclick="go('#/runtime')" style="font-size:11px;color:var(--action);cursor:pointer;margin-left:4px">→ 查看执行流</a></div>
+   <div class="bd"><span class="dim">LLM 研判:</span><br>
+&nbsp;&nbsp;sqli?id → <span class="ok">testable ✓ high</span> <span class="dim">· "数字型参数，无过滤迹象"</span><br>
+&nbsp;&nbsp;xss_r?name → <span class="ok">testable ✓ high</span> <span class="dim">· "反射上下文，文本参数"</span><br>
+&nbsp;&nbsp;exec form[ip] → <span class="ok">testable ✓ high</span> <span class="dim">· "命令注入经典入口"</span><br>
+&nbsp;&nbsp;upload file → <span class="ok">testable ✓ high</span> <span class="dim">· "文件上传+PHP环境"</span><br>
+&nbsp;&nbsp;setup.php → <span class="err">skip ✗</span> <span class="dim">· "安装向导，无输入面"</span><br>
+<span class="dim">token:</span> ↑5.4k ↓1.0k · 3 工具调用 · 耗时 2.8s</div>
+  </div>
+  <div class="tl-ev now">
+   <div class="row1"><span class="ts">—</span><span class="nm" style="color:var(--action)">detect</span><span class="tag">正在注入 payload</span><span class="tag" style="font-size:10px">（引擎·无 agent）</span>
+    <span class="cnt">${badge('blue','进行中',true)}</span></div>
+   <div class="bd"><span class="dim">sqli-error →</span> e0?sqli?id=<span class="hl">'</span> → <span class="err">500</span> 61ms <span class="dim">· "MySQL 报错命中"</span><br>
+<span class="dim">sqli-error →</span> e0?id=<span class="hl">1 AND 1=2</span> → <span class="err">500</span> 58ms <span class="dim">· "差分异常"</span><br>
+<span class="dim">xss-reflected →</span> e1?name=<span class="hl">&lt;canary_8f3a&gt;</span> → 200 45ms <span class="dim">· "canary 回显·attr 上下文"</span><br>
+<span class="dim">cmd-injection →</span> e2[ip]=<span class="hl">;echo vh_c4n</span> → 200 52ms <span class="dim">· "等待回显…"</span><br>
+<span class="dim">已发 23 包 ·</span> <span class="ok">3 候选</span> <span class="dim">· 剩余 2 入口 × 5 检测项</span></div>
+  </div>
+ </div>
+</div>
+
+<div class="card">
+ <h3>Findings（3）</h3>
+ <table class="tbl">
+  <tr><th>检测项</th><th>严重度</th><th>状态</th><th>信号</th><th>判定</th></tr>
+  <tr><td class="mono">sensitive-files</td><td class="sev-medium">medium</td>
+   <td>${badge('amber','needs_review')}</td>
+   <td style="color:var(--text-2)">GET /.git/HEAD → 200</td><td style="font-size:12px;color:var(--text-2)">LLM 未配置·降级</td></tr>
+  <tr><td class="mono">sqli-error</td><td class="sev-high">high</td>
+   <td>${badge('amber','verified')}</td>
+   <td style="color:var(--text-2)">MySQL 报错正则 #3</td><td style="font-size:12px;color:var(--text-2)">—</td></tr>
+  <tr><td class="mono">xss-reflected</td><td class="sev-high">high</td>
+   <td>${badge('gray','false_positive')}</td>
+   <td style="color:var(--text-2)">canary 反射·attr 上下文</td><td style="font-size:12px;color:var(--text-2)">疑 WAF 拦截页</td></tr>
+ </table>
+</div>
+
+<div class="card">
+ <h3>HTTP Trace（实时追加 · 全部先留痕后发包）</h3>
+ ${[['14:02:31','probe','GET /','200'],['14:02:34','crawler','GET /login.php','200'],
+    ['14:02:45','baseline','GET /vulnerabilities/sqli/?id=1','200'],
+    ['14:02:46','detector:sqli-error',"GET /vulnerabilities/sqli/?id=1'",'500'],
+    ['14:02:49','verifier:sqli-error','GET …?id=1 AND 1=2','500']].map(([t,ini,r,st])=>`
+ <div class="trace-line"><span class="ts">${t}</span><span class="ini">${ini}</span>
+  <span>${r} → <b class="${st>300?'err':'ok'}">${st}</b></span></div>`).join('')}
+</div>
+<div class="pagefoot"><b>本页接口：</b>GET /scans/{id} · GET /scans/{id}/events (SSE) <b>新增</b> · GET /scans/{id}/trace · GET /findings/{fid}/trace</div>`)}
+
+/* ============ ⑤b 待审批详情 ============ */
+function pgApproval(){return shell('scans',`
+<div class="detail-head">
+ ${badge('amber','awaiting_approval')}
+ <span class="mono" style="color:var(--text-2)">b7d1e9 · http://localhost:8080/</span>
+</div>
+<div class="card" style="border-color:var(--amber-100);background:var(--amber-50)">
+ <h3 style="color:var(--amber-600)">⏳ 等待授权审批</h3>
+ <div class="hint" style="color:var(--text-2)">该目标尚未授权，扫描已暂停。批准后立即开始执行；拒绝则结束。</div>
+ ${CHECKS.slice(5).map(([id,name])=>`
+  <div class="check"><input type="checkbox" checked><span>${name}</span>
+   <span style="color:var(--red-600);font-size:11px">⚠ destructive</span></div>`).join('')}
+ <div class="field" style="margin-top:8px"><label>有效期</label>
+  <select style="width:200px"><option>30 天</option><option>7 天</option><option>90 天</option></select></div>
+ <div style="display:flex;gap:8px">
+  <button class="btn btn-primary" onclick="go('#/scan/a3f8c2')">批准并开始 ${API('POST','/scans/{id}/approve')}</button>
+  <button class="btn btn-danger">拒绝</button>
+ </div>
+</div>`)}
+
+/* ============ ⑥ 报告页 ============ */
+function pgReport(){return shell('report',`
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+ <h2 style="font-size:18px;font-weight:600">扫描报告 · <span class="mono" style="font-weight:400">c9a4f3</span></h2>
+ <button class="btn btn-secondary btn-sm">下载</button>
+</div>
+<div class="rep-toolbar">
+ <div class="vb-tabs" style="display:flex;gap:2px;background:var(--surface-subtle);border:1px solid var(--border);border-radius:6px;padding:3px">
+  <span style="padding:4px 14px;border-radius:4px;font-size:12px;background:var(--surface);box-shadow:var(--shadow-sm);font-weight:500">Markdown</span>
+  <span style="padding:4px 14px;border-radius:4px;font-size:12px;color:var(--text-2)">HTML</span>
+ </div>
+</div>
+<div class="rep-body">
+ <h2>VulnHound 扫描报告 · c9a4f3</h2>
+ <p style="color:var(--text-2);font-size:12px">目标 http://192.168.1.20:9001/ · 2026-10-01 13:47 · 12 出站请求（全部留痕）</p>
+ <h3 style="margin-top:16px;font-size:14px">风险总览</h3>
+ <table class="tbl"><tr><th>检测项</th><th>严重度</th><th>状态</th></tr>
+  <tr><td class="mono">sensitive-files</td><td class="sev-medium">medium</td><td>needs_review</td></tr></table>
+ <h3 style="margin-top:16px;font-size:14px">详情</h3>
+ <p><b>sensitive-files</b> · <code>GET /.git/HEAD</code> → 200，响应含 <code>ref: refs/heads/main</code>。
+ 证据链：request/response 快照 + http_trace 3 行。<b>修复建议：</b>删除 .git 目录或配置 Web 服务器拒绝点文件访问。</p>
+ <p style="margin-top:12px;color:var(--text-3);font-size:12px">附录：未授权未执行的检测项 6 项 · 完整 trace 见详情页</p>
+</div>
+<div class="pagefoot"><b>本页接口：</b>GET /scans/{id}/report?format=md|html（已存在）· 叙事段需 LLM 配置（可降级纯模板）</div>`)}
+
+
+/* ============ 审批中心 ============ */
+function pgApprovals(){return shell('approvals',`
+<h2 style="font-size:18px;font-weight:600;margin-bottom:16px">审批中心 <span class="badge bg-amber" style="vertical-align:2px"><span class="dot pulse"></span>1 待审批</span></h2>
+<div class="card" style="border-color:var(--amber-100);background:var(--amber-50)">
+ <h3 style="color:var(--amber-600)">⏳ b7d1e9 · <span class="mono" style="font-weight:400">http://localhost:8080/</span></h3>
+ <div class="hint" style="color:var(--text-2)">14:05 提交 · 检测项 file-upload（destructive）· 批准后立即执行</div>
+ ${CHECKS.slice(5).map(([id,name])=>`
+ <div class="check"><input type="checkbox" checked><span>${name}</span>
+  <span style="color:var(--red-600);font-size:11px">⚠ destructive</span></div>`).join('')}
+ <div class="field" style="margin-top:8px"><label>有效期</label>
+  <select style="width:200px"><option>30 天</option><option>7 天</option><option>90 天</option></select></div>
+ <div style="display:flex;gap:8px">
+  <button class="btn btn-primary" onclick="go('#/scan/a3f8c2')">批准并开始 ${API('POST','/scans/{id}/approve')}</button>
+  <button class="btn btn-danger">拒绝</button>
+ </div>
+</div>
+<div class="pagefoot"><b>本页接口：</b>GET /scans?states=awaiting_approval · GET /scans/{id}/approval · POST /scans/{id}/approve（均已有）</div>`)}
+
+/* ============ 漏洞库 ============ */
+function pgVulndb(){return shell('vulndb',`
+<h2 style="font-size:18px;font-weight:600;margin-bottom:4px">漏洞库</h2>
+<p style="font-size:12px;color:var(--text-2);margin-bottom:16px">7 类检测项（check YAML）· 加漏洞 = 加 YAML 不加代码 · 严重度与修复建议由此派生进报告</p>
+<table class="tbl">
+ <tr><th></th><th>检测项</th><th>严重度</th><th>适用入口</th><th>验证器</th><th></th></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>sensitive-files</b><div class="mono" style="font-size:11px;color:var(--text-3)">.git/.env/备份文件字典</div></td>
+  <td class="sev-medium">medium</td><td class="mono" style="font-size:12px">url</td><td style="font-size:12px;color:var(--text-2)">状态码+指纹双判定</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>sqli-error</b><div class="mono" style="font-size:11px;color:var(--text-3)">方言正则×4</div></td>
+  <td class="sev-high">high</td><td class="mono" style="font-size:12px">query/form</td><td style="font-size:12px;color:var(--text-2)">永真永假差分</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>sqli-blind-time</b></td>
+  <td class="sev-high">high</td><td class="mono" style="font-size:12px">query/form</td><td style="font-size:12px;color:var(--text-2)">重放≥2 多数决</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>xss-reflected</b></td>
+  <td class="sev-high">high</td><td class="mono" style="font-size:12px">query/form</td><td style="font-size:12px;color:var(--text-2)">canary 回显未编码</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>cmd-injection</b></td>
+  <td class="sev-high">high</td><td class="mono" style="font-size:12px">query/form</td><td style="font-size:12px;color:var(--text-2)">echo canary 回显</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>file-inclusion</b></td>
+  <td class="sev-high">high</td><td class="mono" style="font-size:12px">query</td><td style="font-size:12px;color:var(--text-2)">已知文件特征</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+ <tr><td><input type="checkbox" checked></td><td><b>file-upload</b> <span style="color:var(--red-600);font-size:11px">⚠ destructive</span></td>
+  <td class="sev-high">high</td><td class="mono" style="font-size:12px">upload</td><td style="font-size:12px;color:var(--text-2)">上传后访问验证</td>
+  <td><button class="btn btn-secondary btn-sm">详情</button></td></tr>
+</table>
+<div class="pagefoot"><b>本页接口：</b>GET /checks <b>新增</b>（检测项目录·含启停状态）· PUT /checks/{id}/enabled <b>新增</b>（启停持久化，需 Store 扩展或配置文件）</div>`)}
+
+/* ============ Agent Runtime ============ */
+function pgRuntime(){return shell('runtime',`
+<h2 style="font-size:18px;font-weight:600;margin-bottom:4px">Agent Runtime</h2>
+<p style="font-size:12px;color:var(--text-2);margin-bottom:16px">四角色 · OpenAI 兼容 LLM · 可拔（拔掉后扫描降级仍完成）· 每次 LLM 调用与工具调用全量落库</p>
+
+<div class="card">
+ <h3>LLM 配置 ${badge('green','已连接')}</h3>
+ <table class="tbl" style="border:0">
+  <tr><td style="color:var(--text-2);width:140px">Base URL</td><td class="mono">https://api.example.com/v1</td></tr>
+  <tr><td style="color:var(--text-2)">Model</td><td class="mono">gpt-4o-mini</td></tr>
+  <tr><td style="color:var(--text-2)">凭据来源</td><td class="mono">VH_LLM_API_KEY（env · 不入 git/报告/trace）</td></tr>
+ </table>
+</div>
+
+<div class="card">
+ <h3>角色</h3>
+ <table class="tbl">
+  <tr><th>角色</th><th>阶段</th><th>预算</th><th>降级策略</th><th>最近调用</th></tr>
+  <tr><td><b>Recon</b></td><td class="mono" style="font-size:12px">analyze</td><td class="mono">8 turns</td>
+   <td style="font-size:12px;color:var(--text-2)">全部标记可测</td><td style="font-size:12px;color:var(--text-2)">14:02 · 1.2k tok</td></tr>
+  <tr><td><b>Triage</b></td><td class="mono" style="font-size:12px">triage</td><td class="mono">4 turns</td>
+   <td style="font-size:12px;color:var(--text-2)">全标 needs_review</td><td style="font-size:12px;color:var(--text-2)">—</td></tr>
+  <tr><td><b>Report</b></td><td class="mono" style="font-size:12px">report</td><td class="mono">6 turns</td>
+   <td style="font-size:12px;color:var(--text-2)">纯模板生成</td><td style="font-size:12px;color:var(--text-2)">—</td></tr>
+  <tr><td><b>Attack</b></td><td class="mono" style="font-size:12px">detect（按需）</td><td class="mono">4 turns</td>
+   <td style="font-size:12px;color:var(--text-2)">不启用</td><td style="font-size:12px;color:var(--text-2)">—</td></tr>
+ </table>
+</div>
+
+<div class="card" style="padding:var(--sp-4) var(--sp-5)">
+ <h3>Agent 执行流 · scan a3f8c2 · <span class="badge bg-blue" style="vertical-align:1px"><span class="dot"></span>recon</span> <span style="font-weight:400;font-size:11px;color:var(--text-3)">—— 每轮 LLM 决策、工具调用参数与结果、最终输出，全事件流可回放</span></h3>
+ <div class="tl">
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:41</span><span class="nm">任务下发</span><span class="tag">ReconTask → ReconAgent</span></div>
+   <div class="bd"><span class="k">task:</span> {"scan_id":"a3f8c2", "sitemap_digest":"6 entries…", "target_hint":"http://localhost:8080/"}</div>
+  </div>
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:42</span><span class="nm">LLM 轮 1</span><span class="tag">system + user → LLM</span><span class="tag" style="margin-left:auto">↑890 ↓156 tok</span></div>
+   <div class="bd"><span class="hl">system:</span> 你是入口研判角色。对每个入口判断 testable / priority / reason…<br>
+<span class="hl">user:</span> <span class="dim">（sitemap 摘要全文）</span><br>
+<span class="hl">assistant →</span> 调用工具 <span class="k">load_skill(name="web-recon-patterns")</span></div>
+  </div>
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:42</span><span class="nm">工具调用 · load_skill</span><span class="badge bg-blue" style="font-size:10px"><span class="dot"></span>safe</span></div>
+   <div class="bd"><span class="k">args:</span> {"name":"web-recon-patterns"}<br>
+<span class="k">result:</span> <span class="ok">SKILL.md 全文加载（1.8k 字）· 注入下一轮 system prompt</span></div>
+  </div>
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:43</span><span class="nm">LLM 轮 2</span><span class="tag">skill 已注入 → LLM</span><span class="tag" style="margin-left:auto">↑2.4k ↓312 tok</span></div>
+   <div class="bd"><span class="hl">assistant →</span> 调用工具 <span class="k">get_sitemap(scan_id="a3f8c2")</span></div>
+  </div>
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:43</span><span class="nm">工具调用 · get_sitemap</span><span class="badge bg-blue" style="font-size:10px"><span class="dot"></span>safe</span></div>
+   <div class="bd"><span class="k">args:</span> {"scan_id":"a3f8c2"}<br>
+<span class="k">result:</span> <span class="ok">6 entries · url×4 · login×1 · upload×1 · pages_crawled=3</span></div>
+  </div>
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:44</span><span class="nm">LLM 轮 3</span><span class="tag">最终输出（ReconOutput）</span><span class="tag" style="margin-left:auto">↑2.1k ↓489 tok</span></div>
+   <div class="bd"><span class="hl">output JSON:</span><br>
+{<br>
+&nbsp;&nbsp;"decisions": [<br>
+&nbsp;&nbsp;&nbsp;&nbsp;{"entry_id":"e0","testable":<span class="ok">true</span>,"reason":"登录后表单，参数 id 数字型","priority":"high"},<br>
+&nbsp;&nbsp;&nbsp;&nbsp;{"entry_id":"e1","testable":<span class="ok">true</span>,"reason":"反射上下文，文本参数","priority":"high"},<br>
+&nbsp;&nbsp;&nbsp;&nbsp;{"entry_id":"e4","testable":<span class="err">false</span>,"reason":"安装向导，无输入面","priority":"low"}, …<br>
+&nbsp;&nbsp;],<br>
+&nbsp;&nbsp;"login_plan": {"login_url":"/login.php","credentials_ref":"VH_LAB_USER","verify_selector":"Logout"}<br>
+}</div>
+  </div>
+
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:02:44</span><span class="nm">工具调用 · http_request</span><span class="badge bg-blue" style="font-size:10px"><span class="dot"></span>network</span><span class="tag">LoginPlan → 登录执行</span></div>
+   <div class="bd"><span class="k">args:</span> {"method":"POST","url":"/login.php","body":"username=admin&password=<span class="hl">***</span>"}<br>
+<span class="k">result:</span> <span class="ok">200 · PHPSESSID=abc… · 页面含 "Logout" → 会话建立 ✓</span><br>
+<span class="dim">→ trace 已归因 initiator=login · scan_id=a3f8c2</span></div>
+  </div>
+
+  <div class="tl-ev ok">
+   <div class="row1"><span class="ts">14:02:44</span><span class="nm">Recon 完成</span><span class="tag">3 轮 · 3 次工具调用</span><span class="tag" style="margin-left:auto">总 ↑5.4k ↓957 tok</span></div>
+  </div>
+
+ </div>
+</div>
+
+<div class="card" style="padding:var(--sp-4) var(--sp-5)">
+ <h3>Agent 执行流 · scan a3f8c2 · <span class="badge bg-amber" style="vertical-align:1px"><span class="dot"></span>triage · f-002</span></h3>
+ <div class="tl">
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:03:02</span><span class="nm">任务下发</span><span class="tag">TriageTask → TriageAgent</span></div>
+   <div class="bd"><span class="k">task:</span> {"finding":"sqli-error · e0 · verified","baseline":"200 · 52ms","trace_digest":"GET 200 52ms; GET 500 61ms; GET 500 58ms"}</div>
+  </div>
+  <div class="tl-ev">
+   <div class="row1"><span class="ts">14:03:03</span><span class="nm">LLM 轮 1</span><span class="tag">含 skill: web-false-positive-patterns</span><span class="tag" style="margin-left:auto">↑1.2k ↓89 tok</span></div>
+   <div class="bd"><span class="hl">output:</span> {"verdict":"<span class="ok">confirmed</span>","reason":"500 响应稳定重放两次，与基线 200 差异显著，报错内容含 SQL 语法提示——真阳性，建议优先修复"}<br>
+<span class="hl">→ 工具:</span> <span class="k">submit_triage("f-002","confirmed",reason)</span></div>
+  </div>
+  <div class="tl-ev ok">
+   <div class="row1"><span class="ts">14:03:04</span><span class="nm">Triage 完成</span><span class="tag">1 轮 · 1 工具调用</span></div>
+  </div>
+ </div>
+</div>
+
+<div class="pagefoot"><b>本页接口：</b>GET /runtime/status <b>新增</b> · GET /scans/{id}/agent-events <b>新增</b>（执行流事件流——现有 agent_traces 只存哈希摘要，需扩展为结构化事件：LLM 决策/工具调用参数与结果/输出 JSON，支持面板回放）</div>`)}
+
+/* ============ MCP ============ */
+function pgMcp(){return shell('mcp',`
+<h2 style="font-size:18px;font-weight:600;margin-bottom:4px">MCP Server</h2>
+<p style="font-size:12px;color:var(--text-2);margin-bottom:16px">外部工具源（stdio）· 挂载需信任确认 · 拔掉后扫描照常</p>
+<div class="card">
+ <h3>注册新 Server</h3>
+ <div class="field"><label>名称</label><input type="text" class="mono" placeholder="nmap-mcp"></div>
+ <div class="field"><label>命令</label><input type="text" class="mono" placeholder="npx -y nmap-mcp-server"></div>
+ <div class="check"><input type="checkbox"><span>我信任此 server 的出站行为</span>
+  <span class="desc">MCP server 是黑盒进程，其出站无法逐包过门卫</span></div>
+ <div style="margin-top:12px"><button class="btn btn-primary">注册并握手 ${API('POST','/mcps')}</button></div>
+</div>
+<table class="tbl">
+ <tr><th>名称</th><th>命令</th><th>工具</th><th>状态</th><th></th></tr>
+ <tr><td class="mono">http-probe</td><td class="mono" style="font-size:12px;color:var(--text-2)">npx -y http-probe-mcp</td>
+  <td class="mono" style="font-size:12px">http_probe (network)</td>
+  <td>${badge('green','已连接')}</td>
+  <td><button class="btn btn-danger btn-sm">移除 ${API('DELETE','/mcps/{name}')}</button></td></tr>
+</table>
+<div class="pagefoot"><b>本页接口：</b>GET/POST/DELETE /mcps（均已有 · CRUD + 信任确认 + 注册持久化）</div>`)}
+
+/* ============ Skill ============ */
+function pgSkills(){return shell('skills',`
+<h2 style="font-size:18px;font-weight:600;margin-bottom:4px">Skill</h2>
+<p style="font-size:12px;color:var(--text-2);margin-bottom:16px">SKILL.md 兼容 · 按需注入（只注索引不注全文）· 脚本永不自动执行</p>
+<div class="card">
+ <h3>安装</h3>
+ <div class="upload-zone" onclick="this.innerHTML='<div class=\'upload-ok\'>'+window.__ck+' web-recon-skills.zip · 2 个 SKILL.md 已识别</div>'">
+  ${I.up}
+  <div class="big">拖拽 ZIP 到此处，或点击选择文件</div>
+  <div class="sub">支持含 SKILL.md 的目录结构打包 · 上传后自动校验 frontmatter 格式</div>
+ </div>
+ <div style="margin-top:12px;display:flex;justify-content:flex-end">
+  <button class="btn btn-primary">安装 ${API('POST','/skills','multipart')}</button>
+ </div>
+</div>
+<table class="tbl">
+ <tr><th>Skill</th><th>描述</th><th>挂载</th><th></th></tr>
+ <tr><td class="mono">web-false-positive-patterns</td>
+  <td style="font-size:12px;color:var(--text-2)">常见误报模式（WAF 拦截页·错误页伪装）</td>
+  <td><span class="badge bg-blue"><span class="dot"></span>triage 强制</span></td>
+  <td><button class="btn btn-danger btn-sm">移除 ${API('DELETE','/skills/{name}')}</button></td></tr>
+</table>
+<div class="pagefoot"><b>本页接口：</b>POST /skills <b>改 multipart</b>（ZIP 上传·服务端解压校验 SKILL.md frontmatter）· GET/DELETE /skills（已有）</div>`)}
+
+/* ===== 路由 ===== */
+const ROUTES={
+ '#/login':{t:'登录',f:pgLogin},
+ '#/targets':{t:'目标授权',f:pgTargets},
+ '#/authorize':{t:'授权配置',f:pgAuthorize},
+ '#/new':{t:'发起扫描',f:pgNew},
+ '#/scans':{t:'扫描列表',f:pgScans},
+ '#/scan/a3f8c2':{t:'执行详情',f:pgDetail},
+ '#/scan/b7d1e9':{t:'待审批',f:pgApproval},
+ '#/scan/c9a4f3/report':{t:'报告',f:pgReport},
+ '#/approvals':{t:'审批中心',f:pgApprovals},
+ '#/vulndb':{t:'漏洞库',f:pgVulndb},
+ '#/runtime':{t:'Runtime',f:pgRuntime},
+ '#/mcp':{t:'MCP',f:pgMcp},
+ '#/skills':{t:'Skill',f:pgSkills},
+};
+function go(h){location.hash=h}
+function render(){
+ const h=location.hash||'#/login';
+ const r=ROUTES[h]||ROUTES['#/login'];
+ document.getElementById('app').innerHTML=r.f();
+ document.querySelectorAll('#page-btns button').forEach(b=>b.classList.toggle('on',b.dataset.h===h));
+}
+document.getElementById('page-btns').innerHTML=Object.entries(ROUTES)
+ .map(([h,r])=>`<button data-h="${h}" onclick="go('${h}')">${r.t}</button>`).join('');
+document.getElementById('theme').onclick=e=>{document.body.classList.toggle('dark');
+ e.target.textContent=document.body.classList.contains('dark')?'☀️':'🌙'};
+window.__ck=I.ck;
+window.addEventListener('hashchange',render);
+render();
+</script>
+</body>
+</html>
