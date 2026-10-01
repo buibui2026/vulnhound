@@ -62,3 +62,69 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 - 各线的"完成"定义：本线模块的**契约测试 + 单测**绿（不依赖其他线的真实现）。
 - 合入顺序只约束 M1/M5 两次汇合；汇合之间各线自由推进、自由合并主干（短分支 + CI 门禁）。
 - 跨线唯一协调物是**契约变更**：改 contracts 必须 PR 里同步双方契约测试并 @ 对应线 owner。
+
+---
+
+# M2 / M3 / M4 并行执行计划（M1 汇合后，三线同步进行）
+
+> 基线：`main @ 4da05e2`（M1 四线汇合，DVWA 竖切全绿）。三条线**同时开工、互不阻塞**，
+> 全部组件已在 main（B 线 agents/tools/mcp/skills、A 线 engine/vulndb、C 线 report 均已合入）——
+> 本轮是**接线与真机全绿**，不是从零建造。
+>
+> **共同纪律**（三条线一律遵守）：
+> 1. 分支一律从 `main` 切，worktree 放 `.worktrees/<名>`（`.gitignore` 已忽略），主工作树留作集成。
+> 2. 完成定义 = 本线任务全过 + 四连门禁绿（`uv run pytest / ruff check . / pyright / lint-imports` 5 契约）。
+> 3. 契约变更遵守变更纪律：contracts 包 + 契约文档 + 双方契约测试三处同步，提交信息标注 @受影响线。
+> 4. 真机验收统一 `make lab-up && VH_LAB=1 uv run pytest tests/integration -v`。
+> 5. 合入顺序不约束完成先后；先完成者先合，后合者负责冲突裁决（以本文件边界表为据）。
+
+## M2 — 智能层接线（LLM 研判/叙事替换降级）
+
+| 项 | 内容 |
+|---|---|
+| **目标** | B 线 Agent Runtime 真实接入管线：ANALYZE/TRIAGE/REPORT 三 phase 从"降级空跑/模板"升级为真实 LLM 研判与叙事，且拔掉 LLM 依旧完整（降级回归不可破） |
+| **分支地址** | 分支 `feature/m2-agents`，worktree `.worktrees/m2-agents`，基线 `main@4da05e2` |
+| **资源** | 已合入的 agents（AgentSession/四角色/roles YAML/降级）、tools（内置工具池）、report（narratives 注入位）；改动面：`service/runtime.py`、`orchestrator/pipeline.py`、`agents/roles/*`、`.env.example` |
+| **具体任务** | ① env 全量接线：`VH_LLM_BASE_URL / VH_LLM_API_KEY / VH_LLM_MODEL` 进 runtime 配置注入 LLMClient；同批清账 `VH_DB_PATH / VH_TARGET_RATE / VH_CI`（M0 终审 Important-2）② pipeline ANALYZE→ReconAgent：SiteMap 摘要进、ReconOutput 出（入口标注 + LoginPlan），登录执行产出 `SessionInfo` 注入后续出站 ③ pipeline TRIAGE→TriageAgent：verified findings→TriageOutput，`triage_reason` 真实落库替换"LLM 未配置"降级文案 ④ pipeline REPORT→ReportAgent：ReportOutput 叙事注入 `ReportGenerator.generate(narratives=…)` ⑤ 每次真实 LLM 调用落一行 `agent_traces`（消息摘要/工具序列/token）⑥ 降级回归：无 `VH_LLM_*` 时三 phase 自动走既有降级路径，扫描仍 completed |
+| **边界** | 做：agents 配置与角色 YAML、runtime 装配、pipeline 三个 phase 分支。不做：不改 engine/vulndb 检测逻辑；不改 tools/mcp/skills 内部；不动 Store 契约（M4 管）；LLM key 只经 env，绝不入 git/报告 |
+| **验收标准** | VH_LAB=1 DVWA 竖切：`triage_reason` 为真实判定理由（非降级文案）且 `agent_traces ≥ 3` 行；报告含叙事段落；**拔掉 LLM 配置重跑仍 completed**（降级不破）；四连门禁绿 |
+
+## M3 — 检测器全家桶真机全绿（7/7 confirmed）
+
+| 项 | 内容 |
+|---|---|
+| **目标** | DVWA security=low 登录态下 7 类检测器全部 confirmed——spec M3 验收的硬指标 |
+| **分支地址** | 分支 `feature/m3-detectors`，worktree `.worktrees/m3-detectors`，基线 `main@4da05e2` |
+| **资源** | 已合入的 engine（7 检测器/7 验证器/爬虫）、auth（AuthGuard）；改动面：`auth/guard.py`（body 消费）、`engine/*`（登录会话注入）、契约 `authz.py/engine.py`（兼容扩展）、`tests/integration/` |
+| **具体任务** | ① `auth.send` 消费 `OutboundRequest.body/content_type`（A 线已冻结字段、C 线消费缺口——POST 型检测解锁：cmd 表单变体/file-upload multipart）；补 `OutboundRequest.headers`（B 线 http_request 工具需要）② DVWA 登录会话建模：凭据经 env（`VH_LAB_USER/PASS`），登录执行器产出 `SessionInfo`（PHPSESSID）注入 pipeline 全程出站 ③ `file-upload` destructive 显式授权路径真机走查：审批单勾选才放行、未勾选负向拒绝 ④ 新增 `tests/integration/test_m3_full.py`：登录态 7/7 检测 confirmed（sqli-blind-time 容差断言：≥2 次多数决）⑤ 契约扩展 `BaselineResponse.trace_id`（A 线遗留：evidence 直连 http_trace 行，三处同步）⑥（可选尾项）Attack agent 疑难 payload 增强接入 detect |
+| **边界** | 做：engine/auth 内改动 + 契约兼容扩展三处同步。不做：不改 agents 内部逻辑（只消费 M2 产出）；不改 vulndb YAML 语义；DVWA 凭据只经 env |
+| **验收标准** | `VH_LAB=1` 集成测试 **7/7 confirmed**；destructive 未授权零发包负向绿；M1 竖切回归不破；四连门禁绿 |
+
+## M4 — 插件面（MCP + Skill 全路由收口）
+
+| 项 | 内容 |
+|---|---|
+| **目标** | MCP 与 skill 从"可用的库"变成"可运营的面"：API 全路由 + 注册持久化 + 真机挂载实测 + 可拔 |
+| **分支地址** | 分支 `feature/m4-plugins`，worktree `.worktrees/m4-plugins`，基线 `main@4da05e2` |
+| **资源** | 已合入的 mcp（stdio client/信任确认）、skills（安装/索引/加载）、api/service 骨架；改动面：`api/routes_*.py`、`service/plugin_service.py`（新）、`store/`（契约扩展）、`contracts/protocols.py` |
+| **具体任务** | ① PluginService + `GET/POST/DELETE /skills`、`GET/POST/DELETE /mcps` 路由（api 全路由收口，M5 的 OpenAPI 快照门禁前置条件）② 注册持久化：Store 契约扩展（skills/mcps 注册表：list/save/remove，三处同步）——B 线遗留协调项 ③ MCP 真机：挂一个真实 MCP server（stdio，如 echo/探测类），经工具池完成一次辅助检测动作（信任确认流程走查）④ Skill 真机：安装一个开源 SKILL.md（anthropics/skills 或同级），索引注入 + `load_skill` 按需加载在某角色生效（强制挂载走查）⑤ 清账 M0 终审 Important-4：`fail_scan` 覆盖 `error_ctx` 审批单导致 approval 端点 500——修复（解析失败转 `ScanNotFound` 或迁独立字段）⑥ 拔插件回归：无任何 MCP/skill 时 DVWA 竖切照常（负向测试固化） |
+| **边界** | 做：api/service/store 的契约扩展与插件装配、mcp/skills 的对外接线。不做：不改 agents 引擎与 engine 检测逻辑；不改 LLM 相关（M2 管）；MCP 信任模型文档（07/08 模块文档）随实现同步 |
+| **验收标准** | MCP 工具真实参与一次扫描动作（trace 有 initiator 归因）；skill 生效有证据（agent prompt/行为变化）；拔掉全部插件 DVWA 竖切仍绿；OpenAPI 含全路由；四连门禁绿 |
+
+## 分支地址总表
+
+| 线 | 分支 | worktree | 基线 | 状态 |
+|---|---|---|---|---|
+| M0 | `feature/m0-foundation`（保留标记） | 主工作树 | — | ✅ 已合入（aa41310） |
+| M1-A | `feature/a-line-engine-vulndb`（已并归删除） | 主工作树 | aa41310 | ✅ 已合入 |
+| M1-B | `feature/b-line-agents`（已并归删除） | `.worktrees/b-line-agents`（已清） | 757963b | ✅ 已合入 |
+| M1-C | `feature/c-line`（已并归删除） | `.worktrees/c-line`（已清） | 757963b | ✅ 已合入 |
+| M1-D | `feature/d-line`（已并归删除） | `.worktrees/d-line`（已清） | 757963b | ✅ 已合入 |
+| M1 汇合 | `feature/m1-integration`（已并归删除） | 主工作树 | aa41310 | ✅ 合入 main（4da05e2） |
+| **M2** | `feature/m2-agents` | `.worktrees/m2-agents` | 4da05e2 | ⬜ 待开工 |
+| **M3** | `feature/m3-detectors` | `.worktrees/m3-detectors` | 4da05e2 | ⬜ 待开工 |
+| **M4** | `feature/m4-plugins` | `.worktrees/m4-plugins` | 4da05e2 | ⬜ 待开工 |
+
+> 已删除线分支的完整历史保存在 main 的 merge 提交里（`git log --merges` 可查）。
+> 汇合②（M5）：三线全合后开 `feature/m5-finishing`——多目标并发实测、retest、HTML 报告、
+> OpenAPI 快照门禁、CI/CD 全绿、文档收口。
