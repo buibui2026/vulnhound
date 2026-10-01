@@ -63,7 +63,7 @@ LLM 研判/叙事见 [.env.example](./.env.example)
 | `make dryrun` | 分支 vs main 合并干跑（merge-tree） |
 | `make replay` | 三特性并行重演验收（注册制 0 冲突物理证明，可传 `BASE` 参数） |
 
-真机集成验收：`make lab-up && VH_LAB=1 VH_LAB_USER=admin VH_LAB_PASS=password uv run pytest tests/integration -v`
+真机集成验收：`make lab-up && VH_LAB=1 uv run pytest tests/integration -v`
 
 ## 架构一图
 
