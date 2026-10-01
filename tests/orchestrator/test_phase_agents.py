@@ -1,8 +1,7 @@
 """ANALYZE/TRIAGE/REPORT handler：真实 LLM 路径 + llm=None 三相全降级。
 
 FakeLLM/RecordingGuard 沿 tests/orchestrator/test_m2_pipeline 既有模式
-（脚本化回放、出站留痕）；cookies_from_headers 双轨等价钉子沿
-test_context_base 的 digest 钉子形态（T6 删旧函数时一并删）。
+（脚本化回放、出站留痕）。
 """
 
 import json
@@ -17,7 +16,7 @@ from vulnhound.contracts.errors import LLMUnavailable
 from vulnhound.contracts.llm import LLMResponse, Usage
 from vulnhound.contracts.results import Finding
 from vulnhound.contracts.state import ScanPhase
-from vulnhound.orchestrator.phases.analyze import AnalyzeHandler, cookies_from_headers
+from vulnhound.orchestrator.phases.analyze import AnalyzeHandler
 from vulnhound.orchestrator.phases.base import HandlerDeps, PhaseHandler
 from vulnhound.orchestrator.phases.crawl import CrawlHandler
 from vulnhound.orchestrator.phases.report import ReportHandler
@@ -294,20 +293,3 @@ async def test_report_without_hook_is_noop(tmp_path):
     ctx, deps, store, _, _ = await _make(tmp_path, llm=None, hook=False)
     await _seed_verified(store)
     await ReportHandler(deps).handle(ctx, _task(ScanPhase.REPORT))  # 不抛即通过
-
-
-def test_cookies_from_headers_matches_pipeline_during_dual_track():
-    """钉死：analyze 侧 cookies_from_headers 与 pipeline._cookies_from_headers
-    字节等价（双轨窗口防漂移；T6 删旧函数时一并删除本测试）。"""
-    from vulnhound.orchestrator import pipeline
-
-    cases = [
-        {"Set-Cookie": "PHPSESSID=abc; Path=/; HttpOnly",
-         "Content-Type": "text/html"},
-        {"content-type": "text/html"},
-        {"set-cookie": "a=1; Path=/", "Set-Cookie": "b=2"},
-        {"Set-Cookie": "malformed-no-eq"},
-        {"Set-Cookie": "  spaced =  v  ; Path=/"},
-    ]
-    for headers in cases:
-        assert cookies_from_headers(headers) == pipeline._cookies_from_headers(headers)
