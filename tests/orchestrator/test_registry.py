@@ -58,6 +58,8 @@ def test_registration_phases_match_handlers_declared():
     """PHASES 声明与 HANDLERS 条目一致（注册文件是各系手工领地，钉住一致性）。"""
     from vulnhound.orchestrator.phases.registry import (
         agents_registration as ar,
+    )
+    from vulnhound.orchestrator.phases.registry import (
         engine_registration as er,
     )
 
