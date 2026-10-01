@@ -96,35 +96,26 @@ const ROLE_META: Record<string, { label: string; fallback: string; badge: string
 const roleMeta = (name: string) => ROLE_META[name] ?? { label: name, fallback: '—', badge: 'bg-gray' }
 const fmtTok = (n: number): string => `${n >= 1000 ? (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k' : n} tok`
 
-/* ---- Agent 执行流 ---- */
-interface ScanListItem { scan_id: string; target: string; state: string }
-const recentScans = ref<ScanListItem[]>([])
+/* ---- Agent 执行流（自动绑定最新扫描，无需选择） ---- */
 const scanId = ref('')
 const events = ref<AgentEvent[]>([])
 const flowError = ref('')
+const scanLabel = ref('')
 
-async function loadScans(): Promise<void> {
+async function loadLatestFlow(): Promise<void> {
   try {
-    const scans = await api.get<ScanListItem[]>('/scans')
-    recentScans.value = scans.slice(0, 20)
-    // 自动选中最新已完成的
-    const done = scans.find((s) => s.state === 'completed')
-    if (done && !scanId.value) {
-      scanId.value = done.scan_id
-      await loadFlow()
+    const scans = await api.get<{ scan_id: string; target: string; state: string }[]>('/scans')
+    const latest = scans.find((s) => s.state === 'completed') ?? scans[0]
+    if (latest) {
+      scanId.value = latest.scan_id
+      scanLabel.value = `${latest.scan_id} · ${latest.target}`
+      flowError.value = ''
+      events.value = []
+      try {
+        events.value = await getAgentEvents(scanId.value)
+      } catch { events.value = [] }
     }
-  } catch { /* 静默降级 */ }
-}
-
-async function loadFlow(): Promise<void> {
-  flowError.value = ''
-  events.value = []
-  if (!scanId.value) return
-  try {
-    events.value = await getAgentEvents(scanId.value)
-  } catch (err) {
-    flowError.value = err instanceof Error ? err.message : String(err)
-  }
+  } catch { /* 静默 */ }
 }
 
 /** 执行流按 role 分卡（spec §6：seq 只在 scan+role 内递增） */
@@ -139,7 +130,7 @@ async function load(): Promise<void> {
 }
 
 onMounted(async () => {
-  await loadScans()
+  await loadLatestFlow()
   await load()
 })
 </script>
@@ -232,14 +223,9 @@ onMounted(async () => {
         每轮 LLM 决策、工具调用参数与结果、最终输出，全事件流可回放。
         <span class="mono">GET /scans/{id}/agent-events</span>（B 线合入前为 mock 数据）
       </div>
-      <div class="flow-pick">
-        <label class="pick-label" for="flow-scan">选择扫描</label>
-        <select id="flow-scan" v-model="scanId" class="pick-input" @change="loadFlow">
-          <option value="" disabled>— 选择一次扫描 —</option>
-          <option v-for="s in recentScans" :key="s.scan_id" :value="s.scan_id">
-            {{ s.scan_id }} · {{ s.target }} · {{ s.state }}
-          </option>
-        </select>
+      <div v-if="scanLabel" class="flow-bind">
+        <span class="mono">{{ scanLabel }}</span>
+        <span style="font-size:11px;color:var(--text-3)">（自动绑定最新扫描）</span>
       </div>
       <div v-if="flowError" class="flow-err">执行流加载失败：{{ flowError }}</div>
       <div v-for="role in flowRoles" :key="role" class="flow-block" :data-flow-role="role">

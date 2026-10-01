@@ -7,6 +7,8 @@ import PhaseBar from '../components/PhaseBar.vue'
 import Timeline from '../components/Timeline.vue'
 import FindingsTable, { type FindingView } from '../components/FindingsTable.vue'
 import TraceTable, { type HttpTraceView } from '../components/TraceTable.vue'
+import AgentFlow from '../components/AgentFlow.vue'
+import { getAgentEvents, type AgentEvent } from '../api/agent-events'
 
 /**
  * 扫描详情（照原型 ⑤/⑤b）：状态徽章 + phase 进度条 + 审批卡片（awaiting 时）
@@ -201,10 +203,22 @@ onMounted(() => {
   void loadScan()
   void loadTrace()
   void loadFindings()
+  void loadAgentEvents()
 })
 onUnmounted(() => {
   if (pollTimer !== null) clearInterval(pollTimer)
 })
+
+// —— Agent 执行流（自动加载本扫描的事件，不需要选择） ——
+const agentEvents = ref<AgentEvent[]>([])
+const agentFlowRoles = computed<string[]>(() => [...new Set(agentEvents.value.map((e) => e.role))])
+
+async function loadAgentEvents(): Promise<void> {
+  if (!scanId.value) return
+  try {
+    agentEvents.value = await getAgentEvents(scanId.value)
+  } catch { agentEvents.value = [] }
+}
 </script>
 
 <template>
@@ -263,13 +277,15 @@ onUnmounted(() => {
         <Timeline :events="timelineEvents" />
       </div>
 
-      <!-- Agent 执行流（跳转链接 + 内嵌摘要） -->
-      <div v-if="state === 'completed' || state === 'running'" class="card" data-section="agent-flow-link">
-        <h3>Agent 执行流</h3>
-        <div class="hint">LLM 每轮决策、工具调用参数与结果、最终输出——全事件流可回放。</div>
-        <router-link :to="`/scans/${scanId}/agent-flow`" class="btn btn-secondary" style="margin-top:8px">
-          📋 查看完整执行流 →
-        </router-link>
+      <!-- Agent 执行流（自动内嵌，不需要选择——绑定本扫描 ID） -->
+      <div v-if="agentEvents.length" class="card" data-section="agent-flow">
+        <h3>Agent 执行流（{{ agentEvents.length }} 事件 · {{ agentFlowRoles.length }} 角色）</h3>
+        <div v-for="role in agentFlowRoles" :key="role" class="flow-block">
+          <h4 style="font-size:13px;margin-bottom:8px">
+            <span class="badge bg-blue"><span class="dot"></span>{{ role }}</span>
+          </h4>
+          <AgentFlow :events="agentEvents" :role="role" />
+        </div>
       </div>
 
       <!-- Findings：列表端点就绪前显示 summary 徽章 -->
