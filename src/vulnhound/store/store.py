@@ -14,7 +14,11 @@ from typing import Self
 
 import aiosqlite
 
-from vulnhound.contracts.authz import AuthorizationRecord, Scope
+from vulnhound.contracts.authz import (
+    ApprovalRequest,
+    AuthorizationRecord,
+    Scope,
+)
 from vulnhound.contracts.errors import ScanNotFound
 from vulnhound.contracts.results import Evidence, Finding
 from vulnhound.contracts.rows import (
@@ -161,6 +165,54 @@ class SqliteStore:
         if not rows:
             raise ScanNotFound(scan_id)
         return _scan_row(rows[0])
+
+    async def save_approval_request(self, scan_id: str, req: ApprovalRequest) -> None:
+        async with self._write_lock:
+            await self.db.execute(
+                "UPDATE scans SET error_ctx=?, updated_at=? WHERE id=?",
+                (req.model_dump_json(), _now(), scan_id),
+            )
+
+    async def get_approval_request(self, scan_id: str) -> ApprovalRequest:
+        rows = list(await self.db.execute_fetchall(
+            "SELECT error_ctx FROM scans WHERE id=?", (scan_id,)))
+        if not rows or not rows[0]["error_ctx"]:
+            raise ScanNotFound(scan_id)
+        return ApprovalRequest.model_validate_json(rows[0]["error_ctx"])
+
+    async def fail_scan(self, scan_id: str, error_ctx: str) -> ScanRow:
+        async with self._write_lock:
+            try:
+                await self.db.execute("BEGIN IMMEDIATE")
+                rows = list(await self.db.execute_fetchall(
+                    "SELECT * FROM scans WHERE id=?", (scan_id,)))
+                if not rows:
+                    raise ScanNotFound(scan_id)
+                row = rows[0]
+                current = ScanState(row["state"])
+                target = next_state(current, ScanEvent.FAIL)
+                ts = _now()
+                await self.db.execute(
+                    "UPDATE scans SET state=?, updated_at=?, error_ctx=? WHERE id=?",
+                    (target.value, ts, error_ctx, scan_id),
+                )
+                await self.db.execute(
+                    "INSERT INTO scan_events(scan_id, from_state, to_state, phase,"
+                    " trigger, reason, ts) VALUES(?,?,?,?,?,?,?)",
+                    (scan_id, current.value, target.value, row["phase"],
+                     "runner", error_ctx, ts),
+                )
+                await self.db.execute("COMMIT")
+            except Exception:
+                if self.db.in_transaction:
+                    await self.db.execute("ROLLBACK")
+                raise
+        return ScanRow(
+            id=scan_id, target_id=row["target_id"], state=target,
+            phase=ScanPhase(row["phase"]) if row["phase"] else None,
+            created_at=_dt(row["created_at"]), updated_at=_dt(ts),
+            error_ctx=error_ctx,
+        )
 
     async def list_scans(self, states: list[ScanState] | None = None) -> list[ScanRow]:
         if states:

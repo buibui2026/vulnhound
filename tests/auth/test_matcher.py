@@ -56,10 +56,10 @@ def test_all_keyword_needs_explicit():
     ).allowed
 
 
-def test_no_check_id_with_whitelist_denies():
-    # 授权记录限定了检测项白名单时，无 check_id 的请求按 fail-closed 拒绝
+def test_no_check_id_target_level_traffic_passes():
+    # 无 check_id = 目标级流量（probe/爬取）：受 pattern+过期约束，白名单不约束
     r = M.match([REC], "http://localhost:8080/", check_id=None, now=NOW, ci=False)
-    assert r.deny is DenyReason.CHECK_NOT_ALLOWED
+    assert r.allowed
 
 
 def test_pattern_match_precedence():

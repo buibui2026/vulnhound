@@ -52,9 +52,8 @@ class AuthorizationMatcher:
     ) -> bool:
         if allowed == "all":
             return True
-        # 白名单限定时无 check_id 的请求按 fail-closed 拒绝（如探测请求挂错清单）
         if check_id is None:
-            return False
+            return True  # 目标级流量（probe/爬取）：受 pattern+过期约束，不受检测项白名单约束
         return check_id in allowed
 
 
