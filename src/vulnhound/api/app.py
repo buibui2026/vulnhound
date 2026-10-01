@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from vulnhound.api import errors
+from vulnhound.api.routes_agent_events import router as agent_events_router
 from vulnhound.api.routes_auth import install_panel_auth
 from vulnhound.api.routes_auth import router as auth_router
 from vulnhound.api.routes_authz import router as authz_router
@@ -17,6 +18,7 @@ from vulnhound.api.routes_findings import router as findings_router
 from vulnhound.api.routes_plugins import router as plugins_router
 from vulnhound.api.routes_runtime import router as runtime_router
 from vulnhound.api.routes_scans import router as scans_router
+from vulnhound.api.routes_sse import router as sse_router
 from vulnhound.api.routes_targets import router as targets_router
 from vulnhound.contracts.errors import VulnhoundError
 from vulnhound.service.runtime import UNSET, LLMOption, open_runtime
@@ -58,10 +60,12 @@ def create_app(
     app.include_router(authz_router)
     app.include_router(findings_router)
     app.include_router(plugins_router)
-    # —— M6 面板支撑端点（spec §4 #1/2/3/5/6）——
+    # —— M6 面板支撑端点（spec §4 #1-#8）——
     install_panel_auth(app)  # 未配 VH_PANEL_USER/PASS 时中间件直通
     app.include_router(auth_router)
     app.include_router(targets_router)
     app.include_router(checks_router)
     app.include_router(runtime_router)
+    app.include_router(sse_router)
+    app.include_router(agent_events_router)
     return app

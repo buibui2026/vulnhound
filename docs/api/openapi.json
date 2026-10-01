@@ -1,6 +1,59 @@
 {
   "components": {
     "schemas": {
+      "AgentEventRow": {
+        "description": "agent_events 表行（M6）：结构化执行流事件——agent_traces 只存哈希摘要，\n本表存可下钻的决策/参数/结果明细。seq 在同一 scan+role 内递增。",
+        "properties": {
+          "event_type": {
+            "enum": [
+              "task_start",
+              "llm_call",
+              "tool_call",
+              "output",
+              "done"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scan_id",
+          "role",
+          "seq",
+          "event_type",
+          "ts",
+          "payload"
+        ],
+        "title": "AgentEventRow",
+        "type": "object"
+      },
       "AgentTraceRow": {
         "description": "agent_traces 表行：agent 执行摘要（digest 压缩原文）。",
         "properties": {
@@ -1526,6 +1579,68 @@
         ]
       }
     },
+    "/scans/{scan_id}/agent-events": {
+      "get": {
+        "operationId": "get_agent_events_scans__scan_id__agent_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentEventRow"
+                  },
+                  "title": "Response Get Agent Events Scans  Scan Id  Agent Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Agent Events",
+        "tags": [
+          "agent-events"
+        ]
+      }
+    },
     "/scans/{scan_id}/approval": {
       "get": {
         "operationId": "get_approval_scans__scan_id__approval_get",
@@ -1657,6 +1772,46 @@
           }
         },
         "summary": "Cancel",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/scans/{scan_id}/events": {
+      "get": {
+        "operationId": "stream_scan_events_scans__scan_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Scan Events",
         "tags": [
           "scans"
         ]
