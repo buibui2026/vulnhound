@@ -1817,6 +1817,53 @@
         ]
       }
     },
+    "/scans/{scan_id}/findings": {
+      "get": {
+        "description": "scan 的 findings 列表（面板详情页表格数据；完整取证链走 /findings/{id}/trace）。",
+        "operationId": "list_findings_scans__scan_id__findings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Finding"
+                  },
+                  "title": "Response List Findings Scans  Scan Id  Findings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Findings",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
     "/scans/{scan_id}/pause": {
       "post": {
         "operationId": "pause_scans__scan_id__pause_post",

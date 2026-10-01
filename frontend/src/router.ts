@@ -10,10 +10,10 @@ export const routes: RouteRecordRaw[] = [
   // 人工介入前置：登录
   { path: '/login', name: 'login', component: () => import('./pages/Login.vue'), meta: { bare: true, title: '登录' } },
 
-  // 工作流
-  { path: '/targets', name: 'targets', component: () => import('./pages/Targets.vue'), meta: { title: '目标与授权' } },
-  { path: '/targets/authorize', name: 'authorize', component: () => import('./pages/Authorize.vue'), meta: { title: '授权配置' } },
-  { path: '/scans/new', name: 'scan-new', component: () => import('./pages/ScanNew.vue'), meta: { title: '发起扫描' } },
+  // 工作流（目标/授权/发起/审批 = M6-E 实现，统一落在 views/）
+  { path: '/targets', name: 'targets', component: () => import('./views/Targets.vue'), meta: { title: '目标与授权' } },
+  { path: '/targets/authorize', name: 'authorize', component: () => import('./views/Authorize.vue'), meta: { title: '授权配置' } },
+  { path: '/scans/new', name: 'scan-new', component: () => import('./views/ScanNew.vue'), meta: { title: '发起扫描' } },
   { path: '/scans', name: 'scans', component: () => import('./pages/Scans.vue'), meta: { title: '扫描' } },
   { path: '/scans/:id', name: 'scan-detail', component: () => import('./pages/ScanDetail.vue'), meta: { title: '扫描详情' } },
 
@@ -21,7 +21,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/scans/:id/report', name: 'scan-report', component: () => import('./views/Report.vue'), meta: { title: '报告' } },
 
   // 人工介入
-  { path: '/approvals', name: 'approvals', component: () => import('./pages/Approvals.vue'), meta: { title: '审批中心' } },
+  { path: '/approvals', name: 'approvals', component: () => import('./views/Approvals.vue'), meta: { title: '审批中心' } },
 
   // 能力（全部落在 views/）
   { path: '/vulndb', name: 'vulndb', component: () => import('./views/VulnDb.vue'), meta: { title: '漏洞库' } },

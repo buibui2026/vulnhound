@@ -39,3 +39,55 @@ jobs:
         env:
           VH_LAB: "1"
         run: uv run pytest tests/integration -v
+
+  # M6 面板：前端单测 + 构建 + Playwright E2E（真 DVWA 全流程）
+  panel:
+    runs-on: ubuntu-latest
+    services:
+      dvwa:
+        image: vulnerables/web-dvwa:latest
+        ports: ["8080:80"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖（uv sync，含 dev 组）
+        run: uv sync
+
+      - name: 后端全量单测（dist 未构建 → 静态挂载跳过分支也在覆盖内）
+        run: uv run pytest -q
+
+      - name: 等待 DVWA 就绪并幂等初始化数据库
+        run: |
+          until curl -sf http://localhost:8080/login.php >/dev/null; do
+            echo "等待 DVWA 起来…"; sleep 2
+          done
+          bash lab/init-db.sh
+
+      - name: 前端单测 + 面板构建（vitest + vite build → dist）
+        run: cd frontend && npm ci && npm run build && npx vitest run
+
+      - name: 安装 Playwright 浏览器（chromium）
+        run: cd frontend && npx playwright install --with-deps chromium
+
+      - name: Playwright E2E（uvicorn 后台 + vite dev 由 webServer 拉起）
+        env:
+          VH_LAB: "1"
+        run: |
+          uv run uvicorn vulnhound.api.app:create_app --factory --port 8000 &
+          cd frontend && npx playwright test
+
+      - name: 上传 Playwright 失败产物（trace/报告）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 7

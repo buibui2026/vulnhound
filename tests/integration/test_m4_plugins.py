@@ -7,7 +7,9 @@
 """
 
 import asyncio
+import io
 import sys
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -96,9 +98,16 @@ async def test_m4_pluggable_without_plugins(env):
 async def test_m4_skill_install_index_load_on_lab(env):
     """验收②：skill 生效有证据——索引注入 agent 面 + load_skill 全文可用。"""
     client, runtime, _ = env
-    r = await client.post("/skills", json={"source": str(SKILL_SRC)})
-    assert r.status_code == 201
-    assert "web-false-positive-patterns" in {m["name"] for m in r.json()["installed"]}
+    # M6 起 POST /skills 为 multipart ZIP 上传（spec §4 #8）——fixtures 打包上传
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for f in SKILL_SRC.rglob("*"):
+            if f.is_file():
+                zf.write(f, f.relative_to(SKILL_SRC).as_posix())
+    r = await client.post("/skills", files={
+        "file": ("skill.zip", buf.getvalue(), "application/zip")})
+    assert r.status_code == 201, r.text
+    assert r.json()["skill"]["name"] == "web-false-positive-patterns"
 
     lst = (await client.get("/skills")).json()
     meta = next(m for m in lst if m["name"] == "web-false-positive-patterns")
