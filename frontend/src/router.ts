@@ -23,9 +23,9 @@ export const routes: RouteRecordRaw[] = [
   // 人工介入
   { path: '/approvals', name: 'approvals', component: () => import('./pages/Approvals.vue'), meta: { title: '审批中心' } },
 
-  // 能力
-  { path: '/vulndb', name: 'vulndb', component: () => import('./pages/VulnDb.vue'), meta: { title: '漏洞库' } },
-  { path: '/runtime', name: 'runtime', component: () => import('./pages/Runtime.vue'), meta: { title: 'Agent Runtime' } },
+  // 能力（Runtime/漏洞库 为 Task 7 实现，落在 views/；其余页仍为 pages/ 占位）
+  { path: '/vulndb', name: 'vulndb', component: () => import('./views/VulnDb.vue'), meta: { title: '漏洞库' } },
+  { path: '/runtime', name: 'runtime', component: () => import('./views/Runtime.vue'), meta: { title: 'Agent Runtime' } },
   { path: '/mcp', name: 'mcp', component: () => import('./pages/Mcp.vue'), meta: { title: 'MCP Server' } },
   { path: '/skills', name: 'skills', component: () => import('./pages/Skills.vue'), meta: { title: 'Skill' } },
 
