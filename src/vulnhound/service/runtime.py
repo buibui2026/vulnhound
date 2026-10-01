@@ -18,9 +18,9 @@ import httpx
 
 from vulnhound.auth.guard import AuthGuard
 from vulnhound.contracts.authz import OutboundRequest
-from vulnhound.engine.login import LoginConfig
 from vulnhound.contracts.protocols import LLMClient
 from vulnhound.contracts.tools import Permission, ToolCtx
+from vulnhound.engine.login import LoginConfig
 from vulnhound.mcp.registry import McpRegistry
 from vulnhound.orchestrator.agent_wiring import LLMEnv, open_llm_client
 from vulnhound.orchestrator.pipeline import ScanPipelineExecutor
