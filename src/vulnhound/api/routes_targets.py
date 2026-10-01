@@ -101,8 +101,19 @@ async def probe(req: ProbeRequest, request: Request) -> ProbeResult:
 
 
 def _key(url: str) -> str:
-    """身份归并键：去尾斜杠后比较（"http://t/" 与 "http://t" 同一目标）。"""
-    return url.rstrip("/")
+    """身份归并键：host 归一（localhost≡127.0.0.1）+ 去尾斜杠 + 去默认端口。"""
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit(url.rstrip("/"))
+    host = (parts.hostname or "").lower()
+    if host == "localhost":
+        host = "127.0.0.1"
+    port = parts.port
+    if port and not ((parts.scheme == "http" and port == 80) or (parts.scheme == "https" and port == 443)):
+        netloc = f"{host}:{port}"
+    else:
+        netloc = host
+    return urlunsplit((parts.scheme, netloc, parts.path or "", parts.query, ""))
 
 
 def _display(key: str) -> str:
@@ -112,7 +123,9 @@ def _display(key: str) -> str:
 
 def _view(url: str, state: ScanState | None,
           authz: list[AuthorizationRecord]) -> TargetView:
-    hits = [r for r in authz if fnmatchcase(url, r.target_pattern)]
+    # 授权 pattern 可能用 localhost 或 127.0.0.1——两种形态都试
+    alt = url.replace("127.0.0.1", "localhost") if "127.0.0.1" in url else url.replace("localhost", "127.0.0.1")
+    hits = [r for r in authz if fnmatchcase(url, r.target_pattern) or fnmatchcase(alt, r.target_pattern)]
     if not hits:
         return TargetView(url=url, connection_status=_connection(state),
                           auth_status="unauthorized", expires_at=None)
