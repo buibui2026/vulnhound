@@ -1,8 +1,7 @@
 """ScanService：用例薄编排。业务分支留在这里的只有异常传播与视图组装。"""
 
 from vulnhound.contracts.authz import ApprovalDecision
-from vulnhound.contracts.errors import ScanNotFound
-from vulnhound.contracts.protocols import GateKeeper, Store
+from vulnhound.contracts.protocols import Store
 from vulnhound.contracts.rows import ScanRow
 from vulnhound.contracts.service_io import (
     ApprovalView,

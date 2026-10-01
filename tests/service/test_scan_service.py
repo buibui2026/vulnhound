@@ -1,9 +1,8 @@
 """service 用例层测试：薄编排 + 异常传播 + 快照组装。"""
 
-import httpx
 import pytest
 
-from vulnhound.contracts.errors import AuthorizationDenied, ScanNotFound
+from vulnhound.contracts.errors import ScanNotFound
 from vulnhound.contracts.service_io import StartScanRequest
 from vulnhound.orchestrator.runner import ScanRunner
 from vulnhound.service.auth_service import AuthService
@@ -62,7 +61,7 @@ async def test_get_scan_snapshot(env):
     ref = await svc.start_scan(StartScanRequest(targets=["http://t/"]))
     snap = await svc.get_scan(ref.scan_id)
     assert snap.scan_id == ref.scan_id and snap.target == "http://t/"
-    assert snap.findings_summary == {} and "state" in snap.model_fields
+    assert snap.findings_summary == {} and snap.state is not None
 
 
 async def test_get_scan_not_found_propagates(env):
