@@ -114,7 +114,7 @@ async def test_pause_at_boundary_then_resume_from_checkpoint(make_env):
 
 async def test_cancel_running_skips_remaining_phases(make_env):
     ex = GatedExecutor()
-    runner, scheduler, store = await make_env(executor=ex)
+    runner, _, _ = await make_env(executor=ex)
     scan_id = await _preauth(runner)
     await ex.entered_recon.wait()
 
@@ -130,7 +130,7 @@ async def test_cancel_running_skips_remaining_phases(make_env):
 async def test_cancel_paused_is_direct(make_env):
     """paused（非调度中）取消：直接迁移，不经协作边界。"""
     ex = GatedExecutor()
-    runner, scheduler, _ = await make_env(executor=ex)
+    runner, _, _ = await make_env(executor=ex)
     scan_id = await _preauth(runner)
     await ex.entered_recon.wait()
     pause_task = asyncio.create_task(runner.pause(scan_id))

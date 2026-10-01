@@ -3,8 +3,6 @@
 import asyncio
 
 import httpx
-
-import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 

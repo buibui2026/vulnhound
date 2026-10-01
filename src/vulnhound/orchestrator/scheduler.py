@@ -153,7 +153,7 @@ class TargetScheduler:
                     PhaseTask(scan_id=scan_id, target=row.target_id, phase=phase))
             except asyncio.CancelledError:
                 raise  # 关停不判失败，留给 recover
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 — 任意执行器异常=故障隔离契约本体
                 await self._fail_quietly(scan_id, f"{type(e).__name__}: {e}")
                 return
             nxt = next_phase(phase)

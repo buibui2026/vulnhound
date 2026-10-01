@@ -57,7 +57,7 @@ async def make_svc(tmp_path):
 
 @pytest.fixture
 async def env(make_svc):
-    svc, runner, real = await make_svc()
+    svc, _, real = await make_svc()
     yield svc, real
 
 
