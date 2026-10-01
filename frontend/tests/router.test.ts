@@ -1,7 +1,28 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App.vue'
 import { createAppRouter } from '../src/router'
+
+/**
+ * 路由冒烟只断言页面挂载，不断言数据。真实页面（Task 5-8 逐页落地）挂载即会
+ * fetch / open SSE——happy-dom 的真实网络尝试会向 stderr 刷 ECONNREFUSED，
+ * 故全文件统一用惰性 stub 隔离网络（数据断言在各页面自己的测试文件里做）。
+ */
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response('{"detail":"stub"}', { status: 404, headers: { 'Content-Type': 'application/json' } }))),
+  )
+  vi.stubGlobal('EventSource', class {
+    constructor(public url: string) {}
+    addEventListener() {}
+    close() {}
+    onerror = null
+  })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 /** spec §3 的 13 条页面路由（param 路由用样例 id） */
 const CASES: Array<{ path: string; page: string }> = [
