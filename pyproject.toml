@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.28.1",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
+    "pyyaml>=6.0.3",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -48,7 +49,19 @@ root_packages = ["vulnhound"]
 [[tool.importlinter.contracts]]
 name = "分层单向依赖"
 type = "layers"
-layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
+# B 线（agents/tools/mcp/skills）就位；engine（A 线）合入时插到 agents 同级
+# （互不可见需 siblings 语法，待 engine 落地后在 importlinter 配置中引入）
+layers = [
+    "vulnhound.api",
+    "vulnhound.service",
+    "vulnhound.orchestrator",
+    "vulnhound.agents",
+    "vulnhound.tools",
+    "vulnhound.mcp",
+    "vulnhound.skills",
+    "vulnhound.auth",
+    "vulnhound.store",
+]
 
 [[tool.importlinter.contracts]]
 name = "contracts 零依赖"
