@@ -244,6 +244,12 @@ class SqliteStore:
         )
         return [_parse_record(r) for r in rows if fnmatchcase(url, r["target_pattern"])]
 
+    async def list_authorizations(self) -> list[AuthorizationRecord]:
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM authorizations ORDER BY id DESC"
+        )
+        return [_parse_record(r) for r in rows]
+
     async def revoke_authorization(self, target_pattern: str) -> None:
         async with self._write_lock:
             await self.db.execute(
