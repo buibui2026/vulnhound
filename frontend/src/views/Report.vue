@@ -7,6 +7,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import ReportViewer from '../components/ReportViewer.vue'
+import Timeline from '../components/Timeline.vue'
+import type { ScanEvent } from '../api/sse'
 
 type ReportFormat = 'md' | 'html'
 
@@ -17,6 +19,15 @@ const format = ref<ReportFormat>('md')
 const content = ref('')
 const loading = ref(false)
 const error = ref('')
+const timelineEvents = ref<ScanEvent[]>([])
+
+async function loadTimeline(): Promise<void> {
+  if (!scanId.value) return
+  try {
+    const view = await api.get<{ events: ScanEvent[] }>(`/scans/${scanId.value}/trace`)
+    timelineEvents.value = view.events ?? []
+  } catch { /* 静默降级：时间线可选 */ }
+}
 
 async function load() {
   if (!scanId.value) return
@@ -41,7 +52,7 @@ function switchFormat(f: ReportFormat) {
 
 watch(format, () => void load())
 watch(scanId, () => void load())
-onMounted(load)
+onMounted(() => { load(); loadTimeline() })
 
 /** 下载当前格式（Blob 触发浏览器另存，文件名含 scan id） */
 function download() {
@@ -97,6 +108,12 @@ function download() {
 
     <div v-if="error" class="rep-error" role="alert">{{ error }}</div>
     <ReportViewer v-else :format="format" :content="content" :loading="loading" />
+
+    <!-- 执行时间线（任务记录 · 来自 scan_events 全量） -->
+    <div v-if="timelineEvents.length" class="card" style="margin-top:24px" data-section="report-timeline">
+      <h3>执行时间线（{{ timelineEvents.length }} 个事件 · 任务记录）</h3>
+      <Timeline :events="timelineEvents" />
+    </div>
 
     <div class="pagefoot">
       <b>本页接口：</b>GET /scans/{id}/report?format=md|html（已有）· 叙事段需 LLM
