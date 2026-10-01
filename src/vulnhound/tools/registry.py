@@ -51,8 +51,10 @@ class ToolRegistry:
         return sorted(self._tools)
 
     def schemas(self, whitelist: list[str] | None = None) -> list[dict]:
-        """OpenAI tool calling 格式的工具清单（按角色白名单过滤）。"""
-        names = whitelist if whitelist is not None else self.names()
+        """OpenAI tool calling 格式的工具清单（按角色白名单 + 管理页启停过滤）。"""
+        from vulnhound.api.routes_tools import is_tool_enabled
+        base = whitelist if whitelist is not None else self.names()
+        names = [n for n in base if is_tool_enabled(n)]
         return [
             {
                 "type": "function",

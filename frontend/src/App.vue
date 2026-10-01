@@ -40,7 +40,7 @@ const NAV: NavGroup[] = [
     items: [
       { label: '漏洞库', to: '/vulndb', icon: 'db', match: (p) => p === '/vulndb' },
       { label: 'Agent Runtime', to: '/runtime', icon: 'cpu', match: (p) => p === '/runtime' },
-      { label: 'MCP Server', to: '/mcp', icon: 'server', match: (p) => p === '/mcp' },
+      { label: '工具管理', to: '/mcp', icon: 'server', match: (p) => p === '/mcp' },
       { label: 'Skill', to: '/skills', icon: 'pkg', match: (p) => p === '/skills' },
     ],
   },

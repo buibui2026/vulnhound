@@ -1048,6 +1048,52 @@
         "title": "TargetView",
         "type": "object"
       },
+      "ToggleInput": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "ToggleInput",
+        "type": "object"
+      },
+      "ToolView": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permission": {
+            "title": "Permission",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "permission",
+          "source",
+          "enabled"
+        ],
+        "title": "ToolView",
+        "type": "object"
+      },
       "TraceView": {
         "description": "GET /scans/{id}/trace 的输出：三类 trace 并列。",
         "properties": {
@@ -2399,6 +2445,89 @@
         "summary": "Probe",
         "tags": [
           "targets"
+        ]
+      }
+    },
+    "/tools": {
+      "get": {
+        "description": "列出全部已注册工具（内置 + MCP），含启停状态。",
+        "operationId": "list_tools_tools_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolView"
+                  },
+                  "title": "Response List Tools Tools Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Tools",
+        "tags": [
+          "tools"
+        ]
+      }
+    },
+    "/tools/{name}/toggle": {
+      "put": {
+        "description": "启用/禁用工具。禁用的工具从 Agent 工具池中隐藏。",
+        "operationId": "toggle_tool_tools__name__toggle_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Toggle Tool Tools  Name  Toggle Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Toggle Tool",
+        "tags": [
+          "tools"
         ]
       }
     }

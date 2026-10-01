@@ -24,6 +24,7 @@ from vulnhound.api.routes_runtime import router as runtime_router
 from vulnhound.api.routes_scans import router as scans_router
 from vulnhound.api.routes_sse import router as sse_router
 from vulnhound.api.routes_targets import router as targets_router
+from vulnhound.api.routes_tools import router as tools_router
 from vulnhound.contracts.errors import VulnhoundError
 from vulnhound.service.runtime import UNSET, LLMOption, open_runtime
 
@@ -89,6 +90,7 @@ def create_app(
     app.include_router(targets_router)
     app.include_router(checks_router)
     app.include_router(runtime_router)
+    app.include_router(tools_router)
     app.include_router(sse_router)
     app.include_router(agent_events_router)
     # SPA 静态挂载（末位：API 路由先注册先匹配，mount 只兜剩余请求；
