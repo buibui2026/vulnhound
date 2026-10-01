@@ -1,4 +1,4 @@
-.PHONY: lab-up lab-down lab-logs check test
+.PHONY: lab-up lab-down lab-logs check test dryrun markers replay
 
 lab-up:
 	docker compose -f lab/docker-compose.yml up -d
@@ -16,3 +16,12 @@ check:
 
 test:
 	uv run pytest
+
+dryrun:
+	bash scripts/merge-dryrun.sh
+
+markers:
+	bash scripts/check-markers.sh
+
+replay:
+	bash scripts/replay-parallel.sh

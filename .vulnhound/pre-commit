@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# .vulnhound/pre-commit —— 提交前冲突标记检查
+# 启用方式（仓库根执行一次）：git config core.hooksPath .vulnhound
+exec bash "$(git rev-parse --show-toplevel)/scripts/check-markers.sh"
