@@ -43,7 +43,7 @@ class OpenAICompatibleClient(LLMClient):
     ) -> LLMResponse:
         payload: dict = {
             "model": model or self._model,
-            "messages": [m.model_dump(exclude_none=True) for m in messages],
+            "messages": [self._wire(m) for m in messages],
         }
         if tools:
             payload["tools"] = tools
@@ -72,6 +72,24 @@ class OpenAICompatibleClient(LLMClient):
                 raise LLMUnavailable(f"客户端错误 {resp.status_code}: {resp.text[:200]}")
             return self._parse(resp.json())
         raise LLMUnavailable(last_error)  # 不可达
+
+    @staticmethod
+    def _wire(m: LLMMessage) -> dict:
+        """LLMMessage → OpenAI wire 格式（ToolCall 从平面结构还原为嵌套 function 格式）。"""
+        d: dict = {"role": m.role}
+        if m.content is not None:
+            d["content"] = m.content
+        elif m.role == "assistant":
+            d["content"] = None  # assistant + tool_calls 时 content 必须显式 null
+        if m.tool_call_id is not None:
+            d["tool_call_id"] = m.tool_call_id
+        if m.tool_calls:
+            d["tool_calls"] = [
+                {"id": tc.id, "type": "function",
+                 "function": {"name": tc.name, "arguments": tc.arguments}}
+                for tc in m.tool_calls
+            ]
+        return d
 
     @staticmethod
     def _parse(data: dict) -> LLMResponse:
