@@ -87,9 +87,18 @@ class Crawler:
             except OutboundError:
                 continue  # 单页失败不终止爬取（幂等重试属门卫职责）
             stats["pages_crawled"] += 1
+            if resp.status in (301, 302, 303, 307, 308):
+                location = resp.headers.get("location")
+                if location:
+                    nxt = _normalize(urljoin(url, location))
+                    if _same_origin(nxt, origin) and nxt not in visited:
+                        visited.add(nxt)
+                        queue.append((nxt, depth))  # 重定向不消耗深度预算
+                continue
             ctype = resp.headers.get("content-type", "")
             if "html" not in ctype.lower():
                 continue
+            add_entry(url, "GET", [], "url", url)  # 抓取页本身即 url 入口
             self._harvest_forms(resp.body_snippet, url, origin, add_entry, stats)
             self._harvest_links(
                 resp.body_snippet, url, origin, depth, self._cfg.max_depth,

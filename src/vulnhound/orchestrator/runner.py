@@ -22,10 +22,12 @@ _PROBE_CHECK_CATALOG = ["sensitive-files"]  # 审批单展示的检测项目录�
 
 
 class ScanRunner:
-    def __init__(self, store: Store, keeper: GateKeeper, scheduler: TargetScheduler):
+    def __init__(self, store: Store, keeper: GateKeeper, scheduler: TargetScheduler,
+                 check_catalog: list[str] | None = None):
         self._store = store
         self._keeper = keeper
         self.scheduler = scheduler
+        self._check_catalog = check_catalog  # None=vulndb 未接线时回退硬编码目录
 
     # —— 提交与审批 ——
 
@@ -58,7 +60,7 @@ class ScanRunner:
         # 未命中/过期/检测项未批准 → human-in-loop
         approval = ApprovalRequest(
             target=target_root(target), scope=Scope(),
-            requested_check_ids=req.checks or _PROBE_CHECK_CATALOG,
+            requested_check_ids=req.checks or self._check_catalog or _PROBE_CHECK_CATALOG,
             expires_options=[7, 30, 90],
         )
         await self._store.save_approval_request(row.id, approval)

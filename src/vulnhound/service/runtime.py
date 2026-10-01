@@ -8,27 +8,44 @@ from pathlib import Path
 import httpx
 
 from vulnhound.auth.guard import AuthGuard
-from vulnhound.orchestrator.executors import ProbeExecutor
+from vulnhound.orchestrator.pipeline import ScanPipelineExecutor
 from vulnhound.orchestrator.runner import ScanRunner
 from vulnhound.orchestrator.scheduler import TargetScheduler
+from vulnhound.report import ReportGenerator
 from vulnhound.service.auth_service import AuthService
+from vulnhound.service.report_service import ReportService
 from vulnhound.service.scan_service import ScanService
 from vulnhound.store.store import SqliteStore
+from vulnhound.vulndb import CheckRegistry
 
 
 class ScanRuntime:
     """一次进程生命周期的全部 D 线组件（app.state 只暴露 services）。"""
 
     def __init__(self, store: SqliteStore, keeper: AuthGuard,
-                 http: httpx.AsyncClient, owns_http: bool, max_concurrency: int = 3):
+                 http: httpx.AsyncClient, owns_http: bool, max_concurrency: int = 3,
+                 reports_dir: str | Path = ".vh/reports"):
         self.store = store
         self.http = http
         self._owns_http = owns_http
-        self.scheduler = TargetScheduler(
-            store, ProbeExecutor(keeper), max_concurrency)
-        self.runner = ScanRunner(store, keeper, self.scheduler)
+        # vulndb 注册表：构造即全量校验（入口点可解析），失败即拒绝启动
+        self.registry = CheckRegistry.load()
+        self.report_generator = ReportGenerator(
+            store, {c.id: c for c in self.registry.checks()}, reports_dir)
+        executor = ScanPipelineExecutor(
+            keeper, store, self.registry,
+            report_hook=self._generate_report,
+        )
+        self.scheduler = TargetScheduler(store, executor, max_concurrency)
+        self.runner = ScanRunner(
+            store, keeper, self.scheduler,
+            check_catalog=[c.id for c in self.registry.checks()])
         self.scan_service = ScanService(store, self.runner)
         self.auth_service = AuthService(store)
+        self.report_service = ReportService(store, self.report_generator)
+
+    async def _generate_report(self, scan_id: str) -> Path:
+        return await self.report_generator.generate(scan_id, fmt="md")
 
     async def start(self) -> None:
         """启动恢复：遗留 running→paused，authorized/retesting 孤儿重新入队。"""

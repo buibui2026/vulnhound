@@ -1,6 +1,7 @@
 """scan 路由：创建/快照/生命周期操作/审批/trace。"""
 
 from fastapi import APIRouter, Request
+from fastapi.responses import FileResponse
 
 from vulnhound.contracts.authz import ApprovalDecision
 from vulnhound.contracts.service_io import (
@@ -62,6 +63,15 @@ async def retry(scan_id: str, request: Request) -> ScanSnapshot:
 @router.post("/{scan_id}/retest", status_code=202, response_model=ScanRef)
 async def retest(scan_id: str, request: Request) -> ScanRef:
     return await request.app.state.scan_service.retest(scan_id)
+
+
+@router.get("/{scan_id}/report")
+async def get_report(scan_id: str, request: Request,
+                     format: str = "md") -> FileResponse:
+    path = await request.app.state.runtime.report_service.render(
+        scan_id, fmt=format)
+    return FileResponse(path, media_type={
+        "md": "text/markdown", "html": "text/html"}[format])
 
 
 @router.get("/{scan_id}/trace", response_model=TraceView)

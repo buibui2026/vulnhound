@@ -25,6 +25,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime = await open_runtime(db_path, ci=ci, http=http)
+        app.state.runtime = runtime
         app.state.scan_service = runtime.scan_service
         app.state.auth_service = runtime.auth_service
         try:

@@ -132,7 +132,7 @@ class AuthGuard:
 
         subset = {
             k: v for k, v in resp.headers.items()
-            if k.lower() in ("content-type", "content-length", "server")
+            if k.lower() in ("content-type", "content-length", "server", "location")
         }
         body = resp.text
         return BaselineResponse(
