@@ -11,6 +11,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "fastapi>=0.142.2",
     "httpx>=0.28.1",
+    "jinja2>=3.1.6",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
     "uvicorn[standard]>=0.54.0",
@@ -48,7 +49,7 @@ root_packages = ["vulnhound"]
 [[tool.importlinter.contracts]]
 name = "分层单向依赖"
 type = "layers"
-layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.auth", "vulnhound.store"]
+layers = ["vulnhound.api", "vulnhound.service", "vulnhound.orchestrator", "vulnhound.report", "vulnhound.auth", "vulnhound.store"]
 
 [[tool.importlinter.contracts]]
 name = "contracts 零依赖"

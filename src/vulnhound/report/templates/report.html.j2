@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>VulnHound 扫描报告 · {{ data.overview.scan_id }}</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", sans-serif; margin: 2rem auto; max-width: 60rem; color: #1a1a2e; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: .4rem .6rem; text-align: left; font-size: .9rem; }
+  th { background: #f4f4f8; }
+  .sev-critical { color: #b00020; font-weight: 700; }
+  .sev-high { color: #d84315; font-weight: 700; }
+  .sev-medium { color: #f9a825; font-weight: 600; }
+  .sev-low { color: #558b2f; }
+  details { border: 1px solid #e0e0e6; border-radius: 6px; padding: .5rem .8rem; margin: .6rem 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  code { background: #f4f4f8; padding: 0 .3rem; border-radius: 3px; word-break: break-all; }
+  footer { color: #888; font-size: .8rem; margin-top: 2rem; }
+</style>
+</head>
+<body>
+<h1>VulnHound 扫描报告 · {{ data.overview.scan_id }}</h1>
+
+<h2>1. 概览</h2>
+<table>
+  <tr><th>目标</th><td>{{ data.overview.target }}</td></tr>
+  <tr><th>状态</th><td>{{ data.overview.state.value }}</td></tr>
+  <tr><th>时间窗</th><td>{{ data.overview.created_at.isoformat() }} → {{ data.overview.completed_at.isoformat() if data.overview.completed_at else "-" }}</td></tr>
+  <tr><th>出站请求数</th><td>{{ data.overview.request_count }}</td></tr>
+  <tr><th>状态分布</th><td>{% for s, n in data.overview.findings_by_status.items() %}{{ s }}={{ n }}&nbsp; {% endfor %}</td></tr>
+  <tr><th>风险分布（confirmed）</th><td>{% for sev, n in severity_pairs %}<span class="sev-{{ sev }}">{{ sev }}×{{ n }}</span>&nbsp; {% else %}无 confirmed 发现{% endfor %}</td></tr>
+</table>
+
+<h2>2. 风险总览（按严重度）</h2>
+<table>
+  <tr><th>严重度</th><th>检测项</th><th>Finding</th><th>入口</th></tr>
+  {% for d in data.confirmed %}
+  <tr>
+    <td class="sev-{{ d.finding.severity }}">{{ d.finding.severity }}</td>
+    <td>{{ d.check.name if d.check else d.finding.check_id }}</td>
+    <td><code>{{ d.finding.id }}</code></td>
+    <td>{{ d.finding.entry_id }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4">无 confirmed 发现</td></tr>
+  {% endfor %}
+</table>
+
+<h2>3. 漏洞详情</h2>
+{% for d in data.confirmed %}
+<details open>
+  <summary>3.{{ loop.index }} {{ d.check.name if d.check else d.finding.check_id }}
+    （<span class="sev-{{ d.finding.severity }}">{{ d.finding.severity }}</span>）</summary>
+
+  <p>CWE：{{ (d.check.cwe if d.check and d.check.cwe else d.finding.cwe) or "-" }}
+     · 检测项：{{ d.finding.check_id }}{% if not d.check %}（vulndb 无该条目）{% endif %}</p>
+
+  <h3>证据链</h3>
+  {% for ev in d.evidence %}
+  <details>
+    <summary>证据 {{ loop.index }}（trace：{{ ev.http_trace_ids | join(", ") }}）</summary>
+    <p><b>请求</b></p>
+    <pre><code>{{ ev.request_snippet }}</code></pre>
+    <p><b>响应</b></p>
+    <pre><code>{{ ev.response_snippet }}</code></pre>
+  </details>
+  {% else %}
+  <p>（无证据——不应出现在 confirmed，请上报）</p>
+  {% endfor %}
+
+  <h3>复现步骤（POC）</h3>
+  <ol>{% for step in d.poc_steps %}<li>{{ step }}</li>{% else %}<li>（无）</li>{% endfor %}</ol>
+
+  <h3>修复建议</h3>
+  <p>{{ d.check.remediation if d.check else "（vulndb 未提供修复文案）" }}</p>
+  {% if d.check and d.check.references %}<p>参考：{% for r in d.check.references %}<a href="{{ r }}" rel="noopener">{{ r }}</a> {% endfor %}</p>{% endif %}
+
+  <h3>判定理由（Triage）</h3>
+  <p>{{ d.finding.triage_reason or "-" }}</p>
+
+  <h3>风险叙事（Report Agent）</h3>
+  <p>{{ d.narrative if d.narrative else no_narrative }}</p>
+</details>
+{% endfor %}
+
+<h2>4. 附录</h2>
+
+<h3>4.1 未授权未执行的检测项（透明性）</h3>
+<ul>
+  {% for c in data.skipped_checks %}<li><code>{{ c }}</code></li>
+  {% else %}<li>（无——请求的检测项均获授权）</li>{% endfor %}
+</ul>
+
+<h3>4.2 needs_review 清单</h3>
+<ul>
+  {% for d in data.needs_review %}<li><code>{{ d.finding.id }}</code> · {{ d.finding.check_id }} · {{ d.finding.severity }} — {{ d.finding.triage_reason or "-" }}</li>
+  {% else %}<li>（无）</li>{% endfor %}
+</ul>
+
+<h3>4.3 完整 trace 索引</h3>
+<table>
+  <tr><th>#</th><th>方法</th><th>URL</th><th>状态</th><th>延迟(ms)</th><th>发起者</th><th>trace id</th></tr>
+  {% for t in data.trace_index %}
+  <tr>
+    <td>{{ loop.index }}</td><td>{{ t.method }}</td><td>{{ t.url }}</td>
+    <td>{{ t.status if t.status is not none else "-" }}</td>
+    <td>{{ "%.1f" | format(t.latency_ms or 0) }}</td>
+    <td>{{ t.initiator }}</td><td><code>{{ t.id }}</code></td>
+  </tr>
+  {% endfor %}
+</table>
+
+<footer>生成于 {{ data.generated_at.isoformat() }} · VulnHound（数据与模板分离，叙事可降级）</footer>
+</body>
+</html>
