@@ -1,0 +1,33 @@
+# CI 门禁：静态三查 + 单测（无 VH_LAB，集成自动跳过）+ 冲突标记检查。
+# 远端镜像本地四连：uv run pytest / ruff check . / pyright / lint-imports + make markers。
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖（uv sync，含 dev 组）
+        run: uv sync
+
+      - name: ruff（lint 检查）
+        run: uv run ruff check .
+
+      - name: pyright（类型检查）
+        run: uv run pyright
+
+      - name: lint-imports（分层单向 + 互不可见护栏）
+        run: uv run lint-imports
+
+      - name: pytest（单测；VH_LAB 未设，集成自动跳过）
+        run: uv run pytest -q
+
+      - name: 冲突标记检查
+        run: bash scripts/check-markers.sh

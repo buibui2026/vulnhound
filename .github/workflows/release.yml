@@ -1,0 +1,40 @@
+# 发布流水线：tag v* 触发 sdist+wheel 构建，产物上传 artifact。
+# PyPI 发布留 pypublish 占位（未启用——启用前需在仓库配置 pypublish environment 审批门）。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: 构建 sdist + wheel
+        run: uv build
+
+      - name: 上传构建产物（dist/）
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  # —— PyPI 发布占位（不启用；License 定稿后随发布决策一并开启）——
+  # publish:
+  #   needs: build
+  #   runs-on: ubuntu-latest
+  #   environment: pypublish   # 需先在仓库 Settings → Environments 配置 pypublish 审批门
+  #   permissions:
+  #     id-token: write        # PyPI trusted publishing（OIDC）
+  #   steps:
+  #     - uses: actions/download-artifact@v4
+  #       with:
+  #         name: dist
+  #         path: dist/
+  #     - uses: pypa/gh-action-pypi-publish@release/v1
