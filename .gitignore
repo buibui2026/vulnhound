@@ -21,3 +21,6 @@ build/
 
 # Git worktrees
 .worktrees/
+
+# Runtime artifacts（扫描报告等，永不入库）
+.vh/
