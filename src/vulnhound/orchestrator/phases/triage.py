@@ -10,7 +10,6 @@ from collections.abc import Awaitable, Callable
 from vulnhound.contracts.agent_io import TriageOutput, TriageTask
 from vulnhound.contracts.engine import BaselineResponse
 from vulnhound.contracts.state import ScanPhase
-from vulnhound.engine.baseline import fetch_baseline
 from vulnhound.orchestrator.phases.agent_support import (
     agent_session,
     resolved_roles,
@@ -25,7 +24,7 @@ class TriageHandler:
     phase = ScanPhase.TRIAGE
 
     def __init__(self, deps: HandlerDeps, *,
-                 fetch: Callable[..., Awaitable[BaselineResponse]] = fetch_baseline):
+                 fetch: Callable[..., Awaitable[BaselineResponse]]):  # 装配层注入（agents 系不 import engine）
         self._deps = deps
         self._fetch = fetch
 

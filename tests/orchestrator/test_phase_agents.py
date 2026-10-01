@@ -16,6 +16,7 @@ from vulnhound.contracts.errors import LLMUnavailable
 from vulnhound.contracts.llm import LLMResponse, Usage
 from vulnhound.contracts.results import Finding
 from vulnhound.contracts.state import ScanPhase
+from vulnhound.engine.baseline import fetch_baseline
 from vulnhound.orchestrator.phases.analyze import AnalyzeHandler
 from vulnhound.orchestrator.phases.base import HandlerDeps, PhaseHandler
 from vulnhound.orchestrator.phases.crawl import CrawlHandler
@@ -134,10 +135,10 @@ def _recon_json(login=False):
 def test_handlers_satisfy_phase_protocol():
     bare = HandlerDeps(store=None, keeper=None, registry=None)
     assert isinstance(_analyze(bare), PhaseHandler)
-    assert isinstance(TriageHandler(bare), PhaseHandler)
+    assert isinstance(TriageHandler(bare, fetch=fetch_baseline), PhaseHandler)
     assert isinstance(ReportHandler(bare), PhaseHandler)
     assert _analyze(bare).phase is ScanPhase.ANALYZE
-    assert TriageHandler(bare).phase is ScanPhase.TRIAGE
+    assert TriageHandler(bare, fetch=fetch_baseline).phase is ScanPhase.TRIAGE
     assert ReportHandler(bare).phase is ScanPhase.REPORT
 
 
@@ -205,7 +206,7 @@ async def test_triage_real_llm_writes_verdict_reason_and_traces(tmp_path):
 
     ctx, deps, store, _, _ = await _make(tmp_path, script=script)
     await _seed_verified(store)
-    await TriageHandler(deps).handle(ctx, _task(ScanPhase.TRIAGE))
+    await TriageHandler(deps, fetch=fetch_baseline).handle(ctx, _task(ScanPhase.TRIAGE))
     rows = (await store.get_trace_timeline("s1")).agent_traces
     assert rows and rows[0].role == "triage"
     f = (await store.get_findings("s1"))[0]
@@ -218,7 +219,7 @@ async def test_triage_llm_failure_degrades_review(tmp_path):
     ctx, deps, store, _, _ = await _make(
         tmp_path, script=lambda p: LLMUnavailable("网络错误: boom"))
     await _seed_verified(store)
-    await TriageHandler(deps).handle(ctx, _task(ScanPhase.TRIAGE))
+    await TriageHandler(deps, fetch=fetch_baseline).handle(ctx, _task(ScanPhase.TRIAGE))
     f = (await store.get_findings("s1"))[0]
     assert (f.status, f.triage_reason) == ("needs_review", "LLM 降级：网络错误: boom")
 
@@ -227,7 +228,7 @@ async def test_triage_without_llm_keeps_m1_text(tmp_path):
     """降级回归：无 LLM 时 verified 全部 needs_review（M1 文案原样）。"""
     ctx, deps, store, _, _ = await _make(tmp_path, llm=None)
     await _seed_verified(store)
-    await TriageHandler(deps).handle(ctx, _task(ScanPhase.TRIAGE))
+    await TriageHandler(deps, fetch=fetch_baseline).handle(ctx, _task(ScanPhase.TRIAGE))
     f = (await store.get_findings("s1"))[0]
     assert (f.status, f.triage_reason) == ("needs_review", "LLM 未配置：M1 降级研判")
 

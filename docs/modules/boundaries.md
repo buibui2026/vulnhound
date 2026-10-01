@@ -138,7 +138,7 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 | 类别 | 规则 | 本项目实例 |
 |---|---|---|
 | **独占文件** | 只有 owner 线可改 | M2 独占 `orchestrator/phases/analyze.py` |
-| **共享追加面** | 任何线可追加，不可改写他人条目 | `orchestrator/registry.py`、`docs/contracts/*`、`tests/contracts/test_importable.py` |
+| **共享追加面** | 任何线可追加，不可改写他人条目 | `orchestrator/phases/registry/`（目录级新增 `*_registration.py`）、`docs/contracts/*`、`tests/contracts/test_importable.py` |
 | **禁改文件** | 需要改 = 向 owner 提变更请求，串行处理 | 他人禁改 `orchestrator/pipeline.py` 本体、`service/runtime.py`（重构后） |
 
 ## 合并顺序协议
