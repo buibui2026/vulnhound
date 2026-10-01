@@ -152,6 +152,8 @@ def next_phase(current: ScanPhase) -> ScanPhase | None: ...
 | awaiting_approval | reject | rejected（终态） |
 | authorized | schedule | running |
 | running | phase_done | running（phase 推进，状态不变） |
+| retesting | phase_done | retesting（复测逐 phase 推进；D 线 M5 补充） |
+| retesting | fail | failed（复测失败可走 failed→retry 回路；D 线 M5 补充） |
 | running | complete | completed |
 | running | fail | failed |
 | running | pause | paused |
