@@ -86,7 +86,9 @@ async def update_llm_config(cfg: LlmConfigInput,
                             request: Request) -> dict[str, str]:
     """面板设置 LLM 配置——仅内存，重启后回退 env。"""
     global _runtime_llm
-    env = LLMEnv(base_url=cfg.base_url.strip(),
+    # 用户常填完整 URL（含 /chat/completions）——自动剥掉，客户端会自行追加
+    clean_url = cfg.base_url.strip().removesuffix("/chat/completions").rstrip("/")
+    env = LLMEnv(base_url=clean_url,
                  api_key=cfg.api_key.strip(),
                  model=cfg.model.strip())
     if not (env.base_url and env.api_key and env.model):
