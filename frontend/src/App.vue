@@ -46,8 +46,7 @@ const NAV: NavGroup[] = [
   },
   {
     title: '输出',
-    // 报告挂在具体扫描下（/scans/:id/report），导航入口先进扫描列表取报告行
-    items: [{ label: '报告', to: '/scans', icon: 'doc', match: (p) => p.endsWith('/report') }],
+    items: [{ label: '报告', to: '/report/latest', icon: 'doc', match: (p) => p.endsWith('/report') || p === '/report/latest' }],
   },
 ]
 
