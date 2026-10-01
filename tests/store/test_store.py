@@ -1,6 +1,6 @@
 """store 契约测试：M0 子集（迁移事务性/授权匹配/trace 先行）。"""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -68,7 +68,7 @@ async def test_http_trace_append_returns_id(store):
     t = HttpTraceRow(
         id="", scan_id=row.id, method="GET", url="http://t/",
         status=None, latency_ms=None, initiator="probe", finding_id=None,
-        ts=datetime.now(),
+        ts=datetime.now(timezone.utc),
     )
     tid = await store.append_http_trace(t)
     assert tid
