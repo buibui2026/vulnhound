@@ -13,7 +13,7 @@ export const routes: RouteRecordRaw[] = [
   // 工作流（目标/授权/发起/审批 = M6-E 实现，统一落在 views/）
   { path: '/targets', name: 'targets', component: () => import('./views/Targets.vue'), meta: { title: '目标与授权' } },
   { path: '/targets/authorize', name: 'authorize', component: () => import('./views/Authorize.vue'), meta: { title: '授权配置' } },
-  { path: '/scans/new', name: 'scan-new', component: () => import('./views/ScanNew.vue'), meta: { title: '发起扫描' } },
+  { path: '/scans/new', redirect: '/targets' },
   { path: '/scans', name: 'scans', component: () => import('./pages/Scans.vue'), meta: { title: '扫描' } },
   { path: '/scans/:id', name: 'scan-detail', component: () => import('./pages/ScanDetail.vue'), meta: { title: '扫描详情' } },
 

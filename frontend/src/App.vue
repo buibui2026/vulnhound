@@ -28,7 +28,6 @@ const NAV: NavGroup[] = [
     title: '工作流',
     items: [
       { label: '目标与授权', to: '/targets', icon: 'plug', match: (p) => p === '/targets' || p.startsWith('/targets/') },
-      { label: '发起扫描', to: '/scans/new', icon: 'scan2', match: (p) => p === '/scans/new' },
       { label: '扫描', to: '/scans', icon: 'radar', match: (p) => p === '/scans' || /^\/scans\/[^/]+$/.test(p) },
     ],
   },
