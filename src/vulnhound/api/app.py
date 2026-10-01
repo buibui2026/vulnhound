@@ -13,18 +13,19 @@ from vulnhound.api.routes_authz import router as authz_router
 from vulnhound.api.routes_findings import router as findings_router
 from vulnhound.api.routes_scans import router as scans_router
 from vulnhound.contracts.errors import VulnhoundError
-from vulnhound.service.runtime import open_runtime
+from vulnhound.service.runtime import UNSET, LLMOption, open_runtime
 
 
 def create_app(
-    db_path: str | Path = "~/.vulnhound/vulnhound.db",
+    db_path: str | Path | None = None,
     *,
-    ci: bool = False,
+    ci: bool | None = None,
     http: httpx.AsyncClient | None = None,
+    llm: LLMOption = UNSET,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        runtime = await open_runtime(db_path, ci=ci, http=http)
+        runtime = await open_runtime(db_path, ci=ci, http=http, llm=llm)
         app.state.runtime = runtime
         app.state.scan_service = runtime.scan_service
         app.state.auth_service = runtime.auth_service
