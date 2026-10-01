@@ -1,0 +1,70 @@
+"""agents 系共享支持：AgentSession 组装 + triage 落库（agents 系独占）。
+
+`_agent_session` 与 `_submit_triage` 在 ANALYZE/TRIAGE/REPORT 三 handler
+共用，故收此共享文件（brief 授权的取舍）。两处旧管线构造期单例（技能挂载、
+内置角色回落）等价转为进程内一次构建——行为不变，仅装配位置移动。"""
+from typing import Any
+
+from vulnhound.agents.pool import build_builtin_pool, default_skill_mounts
+from vulnhound.agents.roles import RoleDef, load_roles
+from vulnhound.agents.session import AgentSession
+from vulnhound.contracts.engine import SiteMap
+from vulnhound.orchestrator.phases.base import HandlerDeps
+from vulnhound.orchestrator.scan_context import ScanContext
+
+_MOUNTS: tuple[str, Any, Any] | None = None
+_DEFAULT_ROLES: dict[str, RoleDef] | None = None
+
+
+def _skill_mounts() -> tuple[str, Any, Any]:
+    """(skills_index, skill_loader, skill_tool) 三件套：进程内一次构建
+    （等价旧管线 executor 构造期单例，三 handler 共享）。"""
+    global _MOUNTS
+    if _MOUNTS is None:
+        _MOUNTS = default_skill_mounts()
+    return _MOUNTS
+
+
+def resolved_roles(deps: HandlerDeps) -> dict[str, RoleDef]:
+    """roles 注入优先；缺席回落内置角色（旧管线 __init__ 同语义，一次加载）。"""
+    global _DEFAULT_ROLES
+    if deps.roles is not None:
+        return deps.roles
+    if _DEFAULT_ROLES is None:
+        _DEFAULT_ROLES = load_roles()
+    return _DEFAULT_ROLES
+
+
+def agent_session(ctx: ScanContext, deps: HandlerDeps,
+                  scan_id: str) -> AgentSession:
+    """按 phase-run 组装 AgentSession：工具池提供者闭包到 ctx/store。"""
+
+    async def _sitemap_provider(sid: str) -> SiteMap | None:
+        return ctx.sitemaps.get(sid)
+
+    async def _triage_submitter(finding_id: str, verdict: str,
+                                reason: str) -> None:
+        await submit_triage(ctx, finding_id, verdict, reason)
+
+    skills_index, skill_loader, skill_tool = _skill_mounts()
+    pool = build_builtin_pool(
+        ctx.keeper,
+        sitemap_provider=_sitemap_provider,
+        findings_provider=ctx.store.get_findings,
+        triage_submitter=_triage_submitter,
+        load_skill_tool=skill_tool,
+    )
+    return AgentSession(
+        scan_id=scan_id, llm=deps.llm, registry=pool,
+        skills_index=skills_index,
+        trace_sink=ctx.store.append_agent_trace,
+        skill_loader=skill_loader,
+    )
+
+
+async def submit_triage(ctx: ScanContext, finding_id: str, verdict: str,
+                        reason: str) -> None:
+    """triage 落库唯一入口（agent 工具与编排循环共用）。"""
+    chain = await ctx.store.get_finding_chain(finding_id)
+    await ctx.store.upsert_finding(chain.finding.model_copy(update={
+        "status": verdict, "triage_reason": reason}))
