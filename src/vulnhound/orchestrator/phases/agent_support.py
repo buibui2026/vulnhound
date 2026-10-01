@@ -37,7 +37,11 @@ def resolved_roles(deps: HandlerDeps) -> dict[str, RoleDef]:
 
 def agent_session(ctx: ScanContext, deps: HandlerDeps,
                   scan_id: str) -> AgentSession:
-    """按 phase-run 组装 AgentSession：工具池提供者闭包到 ctx/store。"""
+    """按 phase-run 组装 AgentSession：工具池提供者闭包到 deps/store。
+
+    协作者（keeper/store）取 deps——贴旧管线构造期语义；
+    装配层保证 ctx 与 deps 同源。sitemap 缓存是 scan 级状态，仅存于 ctx。
+    """
 
     async def _sitemap_provider(sid: str) -> SiteMap | None:
         return ctx.sitemaps.get(sid)
@@ -48,16 +52,16 @@ def agent_session(ctx: ScanContext, deps: HandlerDeps,
 
     skills_index, skill_loader, skill_tool = _skill_mounts()
     pool = build_builtin_pool(
-        ctx.keeper,
+        deps.keeper,
         sitemap_provider=_sitemap_provider,
-        findings_provider=ctx.store.get_findings,
+        findings_provider=deps.store.get_findings,
         triage_submitter=_triage_submitter,
         load_skill_tool=skill_tool,
     )
     return AgentSession(
         scan_id=scan_id, llm=deps.llm, registry=pool,
         skills_index=skills_index,
-        trace_sink=ctx.store.append_agent_trace,
+        trace_sink=deps.store.append_agent_trace,
         skill_loader=skill_loader,
     )
 

@@ -233,6 +233,30 @@ async def test_triage_without_llm_keeps_m1_text(tmp_path):
     assert (f.status, f.triage_reason) == ("needs_review", "LLM 未配置：M1 降级研判")
 
 
+async def test_triage_fetch_seam_injectable(tmp_path):
+    """领地修复回归（r1）：基线采集经构造注入被真实使用——agents 系
+    handler 不依赖 engine 的 fetch_baseline 实现（默认值仅为兼容）。"""
+
+    def script(payload):
+        return json.dumps({"finding_id": payload["finding"]["id"],
+                           "verdict": "false_positive", "reason": "与基线无差异"},
+                          ensure_ascii=False)
+
+    ctx, deps, store, _, _ = await _make(tmp_path, script=script)
+    await _seed_verified(store)
+    fetched: list[str] = []
+
+    async def spy_fetch(entry, send, *, scan_id="", initiator="baseline"):
+        fetched.append(entry.id)
+        return BaselineResponse(status=200, elapsed_ms=1.0, body_digest="0" * 16,
+                                body_snippet="ok")
+
+    await TriageHandler(deps, fetch=spy_fetch).handle(ctx, _task(ScanPhase.TRIAGE))
+    assert fetched == ["s1:e1"]  # 注入的采集器被真实调用（非默认实现）
+    f = (await store.get_findings("s1"))[0]
+    assert (f.status, f.triage_reason) == ("false_positive", "与基线无差异")
+
+
 async def test_report_narratives_flow_to_hook(tmp_path):
     """REPORT：ReportOutput.sections → narratives 映射传 report_hook。"""
 

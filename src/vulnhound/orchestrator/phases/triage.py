@@ -2,7 +2,11 @@
 
 `_triage()` 逐行搬移（仅机械替换）：llm=None 全降级 needs_review（M1 文案
 原样）；真实判定经 submit_triage 落库（triage_reason 可审计）；LLM 降级时
-needs_review + 具体原因。sitemap 只读缓存（断点恢复后失配即空对照）。"""
+needs_review + 具体原因。sitemap 只读缓存（断点恢复后失配即空对照）。
+基线采集经构造注入（fetch，默认 engine.baseline.fetch_baseline——领地纪律：
+agents 系不依赖 engine 实现，T6 装配层显式注入）。"""
+from collections.abc import Awaitable, Callable
+
 from vulnhound.contracts.agent_io import TriageOutput, TriageTask
 from vulnhound.contracts.engine import BaselineResponse
 from vulnhound.contracts.state import ScanPhase
@@ -20,8 +24,10 @@ from vulnhound.orchestrator.scheduler import PhaseTask
 class TriageHandler:
     phase = ScanPhase.TRIAGE
 
-    def __init__(self, deps: HandlerDeps):
+    def __init__(self, deps: HandlerDeps, *,
+                 fetch: Callable[..., Awaitable[BaselineResponse]] = fetch_baseline):
         self._deps = deps
+        self._fetch = fetch
 
     async def handle(self, ctx: ScanContext, task: PhaseTask) -> None:
         verified = await ctx.store.get_findings(task.scan_id, statuses=["verified"])
@@ -38,8 +44,8 @@ class TriageHandler:
         send = ctx.send_for(task.scan_id)
         session = agent_session(ctx, self._deps, task.scan_id)
         for f in verified:
-            baseline = (await fetch_baseline(entries[f.entry_id], send,
-                                             scan_id=task.scan_id)
+            baseline = (await self._fetch(entries[f.entry_id], send,
+                                          scan_id=task.scan_id)
                         if f.entry_id in entries else BaselineResponse(
                             status=0, elapsed_ms=0.0, body_digest="",
                             body_snippet=""))
