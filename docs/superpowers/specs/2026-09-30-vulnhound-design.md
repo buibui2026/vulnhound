@@ -402,6 +402,12 @@ vulnhound/
   .github/workflows/        # ci.yml / integration.yml / release
 ```
 
+### 23.0 架构演进注记
+
+2026-10-01：M2/M3/M4 并行冲突后完成**汇合点解耦重构**（ADR-0001）——pipeline 79 行注册制
+深模块 + phases/ 领地划分 + 三 wiring + 契约治理 + 冲突护栏，`make replay` 三特性并行 0 冲突。
+第 4 节的解耦机制由此获得物理形态；方法论见 docs/architecture/decoupling-doctrine.md。
+
 ## 23. 文档地图（设计交付物索引）
 
 图表全部为 **Markdown + Mermaid**（GitHub/VS Code 直接渲染），**每个图用其标准记法**（组件图 / 状态机图 / 流程图 / 时序图），不统一为单一范式：

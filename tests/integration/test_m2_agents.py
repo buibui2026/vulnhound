@@ -188,7 +188,7 @@ async def test_m2_env_wired_llm_over_real_http(tmp_path, monkeypatch):
         ) as client:
             sid, _st = await _run_scan(client)
             runtime = app.state.runtime
-            assert runtime.scheduler._executor._llm is not None  # env 三变量生效
+            assert runtime.scheduler._executor._deps.llm is not None  # env 三变量生效
             findings = await runtime.store.get_findings(sid)
             assert findings
             assert all(f.triage_reason == TRIAGE_REASON for f in findings)

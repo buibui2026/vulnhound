@@ -138,7 +138,7 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 | 类别 | 规则 | 本项目实例 |
 |---|---|---|
 | **独占文件** | 只有 owner 线可改 | M2 独占 `orchestrator/phases/analyze.py` |
-| **共享追加面** | 任何线可追加，不可改写他人条目 | `orchestrator/registry.py`、`docs/contracts/*`、`tests/contracts/test_importable.py` |
+| **共享追加面** | 任何线可追加，不可改写他人条目 | `orchestrator/phases/registry/`（目录级新增 `*_registration.py`）、`docs/contracts/*`、`tests/contracts/test_importable.py` |
 | **禁改文件** | 需要改 = 向 owner 提变更请求，串行处理 | 他人禁改 `orchestrator/pipeline.py` 本体、`service/runtime.py`（重构后） |
 
 ## 合并顺序协议
@@ -148,16 +148,21 @@ D 线: orchestrator + service + api（对契约 mock 先行）
 3. CI 对每线跑 `git merge-tree` 冲突干跑，>0 冲突文件即红。
 4. 融合工艺：权威版本对照重建起步，禁增量标记剥离；提交前冲突标记必须为零。
 
-## 汇合点形态（重构后目标）
+## 汇合点形态（✅ 2026-10-01 重构落地，replay 验收 0 冲突）
 
 ```
-orchestrator/phases/{recon,crawl,analyze,detect,verify,triage,report}.py  各自独占
-orchestrator/registry.py        共享追加面（每特性一行注册）
-service/{llm,login,plugins}_wiring.py  各自独占；runtime.py 只组合
+orchestrator/phases/{recon,crawl,detect,verify}.py + registry/engine_registration.py   引擎系独占
+orchestrator/phases/{analyze,triage,report}.py + registry/agents_registration.py        智能系独占
+orchestrator/phases/registry/session_registration.py + service/login_wiring.py          会话系独占
+service/plugins_wiring.py                                                              插件系独占
+orchestrator/phases/registry/（目录级新增 *_registration.py）                          共享追加面
+orchestrator/{pipeline.py(79行分发器),scan_context.py,phases/base.py} / service/runtime.py(89行)  禁改（变更走 owner）
 ```
 
-新特性接入检验：**新增自己独占的文件 + 一行注册**即可完成；若还需编辑 pipeline/runtime
-本体，说明接缝放错——先改设计再写代码。
+新特性接入检验：**新增 handler 文件 + 新增 registration 文件**即可完成（目录发现制，
+零共享编辑）；若还需编辑 pipeline/runtime 本体，说明接缝放错——先改设计再写代码。
+护栏：`make replay`（并行重演 0 冲突验收）/ `make dryrun`（分支 vs main 干跑）/
+`make markers`（冲突标记检查）/ 契约指纹锁（tests/contracts/test_fingerprint.py）。
 
 > 词汇定义见根目录 [GLOSSARY.md](../../GLOSSARY.md)；完整方法论见
 > [docs/architecture/decoupling-doctrine.md](../architecture/decoupling-doctrine.md)；

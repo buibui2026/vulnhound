@@ -19,7 +19,7 @@ def _env(**over):
 
 
 def _guard(rt):
-    return rt.scheduler._executor._keeper
+    return rt.scheduler._executor._deps.keeper
 
 
 async def test_env_db_path_rate_ci_and_llm(tmp_path):
@@ -33,7 +33,7 @@ async def test_env_db_path_rate_ci_and_llm(tmp_path):
         guard = _guard(rt)
         assert guard._default_rate == 42  # VH_TARGET_RATE
         assert guard._ci is True  # VH_CI
-        assert rt.scheduler._executor._llm is not None  # VH_LLM_* 三变量齐
+        assert rt.scheduler._executor._deps.llm is not None  # VH_LLM_* 三变量齐
     finally:
         await rt.aclose()
 
@@ -44,7 +44,7 @@ async def test_llm_partial_config_degrades_to_none(tmp_path):
         db_path=tmp_path / "t.db",
         env=_env(VH_LLM_BASE_URL="http://llm/v1", VH_LLM_API_KEY="sk-x"))
     try:
-        assert rt.scheduler._executor._llm is None
+        assert rt.scheduler._executor._deps.llm is None
     finally:
         await rt.aclose()
 
@@ -58,7 +58,7 @@ async def test_explicit_llm_overrides_env(tmp_path):
     marker = Marker()
     rt = await open_runtime(db_path=tmp_path / "t.db", llm=marker, env=_env())
     try:
-        assert rt.scheduler._executor._llm is marker
+        assert rt.scheduler._executor._deps.llm is marker
     finally:
         await rt.aclose()
 
@@ -70,7 +70,7 @@ async def test_explicit_none_forces_degrade(tmp_path):
         env=_env(VH_LLM_BASE_URL="http://llm/v1", VH_LLM_API_KEY="sk-x",
                  VH_LLM_MODEL="m"))
     try:
-        assert rt.scheduler._executor._llm is None
+        assert rt.scheduler._executor._deps.llm is None
     finally:
         await rt.aclose()
 
@@ -81,6 +81,6 @@ async def test_defaults_without_env(tmp_path):
     try:
         guard = _guard(rt)
         assert guard._default_rate == 5 and guard._ci is False
-        assert rt.scheduler._executor._llm is None
+        assert rt.scheduler._executor._deps.llm is None
     finally:
         await rt.aclose()

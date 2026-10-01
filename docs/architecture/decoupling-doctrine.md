@@ -73,4 +73,9 @@ service/
 ## 自我应用
 
 本文档描述的方法论，其首次落地就是产生它的那次重构：7 个 phase 文件 = 7 个零冲突新文件，
-每任务独占，registry 各自追加一行——重构本身按教义执行。
+每任务独占，registration 目录级追加——重构本身按教义执行。
+
+**落地结果（2026-10-01，feature/decoupling-refactor）**：pipeline.py 424 行 → 79 行深模块
+（7/7 handler 经 registry 目录发现构造，pipeline 不 import 任何具体 handler）；runtime.py →
+89 行纯组合 + 三 wiring 领地；`make replay` 三特性并行重演 **0 冲突**（注册制的物理证明）；
+417 单测 + 15 真机集成全绿，行为等价（digest/cookies 双轨钉子测试全程在役直至收编）。

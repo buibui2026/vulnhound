@@ -2,6 +2,8 @@
 
 FakeLLM 脚本化回放（不发真包）；guard 记录出站与会话注入；
 降级断言保证"拔掉 LLM 依旧完整"（M2 任务⑥）。
+T6 起走分发器 executor：scan 级状态经 ex._ctx_for(task)（per-scan
+ScanContext）预种/断言——等价旧 executor 的 _sitemaps/_recon/_sessions 直取。
 """
 
 import json
@@ -15,11 +17,9 @@ from vulnhound.contracts.llm import LLMResponse, Usage
 from vulnhound.contracts.results import Finding
 from vulnhound.contracts.state import ScanPhase
 from vulnhound.orchestrator.agent_wiring import LLMEnv
-from vulnhound.orchestrator.pipeline import (
-    ScanPipelineExecutor,
-    _cookies_from_headers,
-    _sitemap_digest,
-)
+from vulnhound.orchestrator.phases.analyze import cookies_from_headers
+from vulnhound.orchestrator.phases.base import sitemap_digest
+from vulnhound.orchestrator.pipeline import ScanPipelineExecutor
 from vulnhound.orchestrator.scheduler import PhaseTask
 from vulnhound.store.store import SqliteStore
 
@@ -162,21 +162,22 @@ async def test_analyze_recon_output_and_login_session(make, monkeypatch):
     monkeypatch.setenv("VH_LAB_USER", "admin")
     monkeypatch.setenv("VH_LAB_PASS", "password")
     ex, _, guard, _ = await make(script=_recon_json)
-    ex._sitemaps["s1"] = _sitemap()
+    task = PhaseTask(scan_id="s1", target="http://t/", phase=ScanPhase.ANALYZE)
+    ctx = ex._ctx_for(task)
+    ctx.sitemaps["s1"] = _sitemap()
 
-    await ex.execute(PhaseTask(scan_id="s1", target="http://t/",
-                               phase=ScanPhase.ANALYZE))
+    await ex.execute(task)
 
-    assert "s1:e1" in ex._recon["s1"].decisions[0].entry_id
-    assert ex._sessions["s1"].cookies == {"PHPSESSID": "abc123"}
+    assert "s1:e1" in ctx.recon_outputs["s1"].decisions[0].entry_id
+    assert ctx.sessions["s1"].cookies == {"PHPSESSID": "abc123"}
     # 登录出站带 body 与表单 content_type，initiator 归因 login
     login_reqs = [r for r, _ in guard.sent if r.initiator == "login"]
     assert login_reqs and login_reqs[0].body == "username=admin&password=password"
     assert login_reqs[0].content_type == "application/x-www-form-urlencoded"
-    # 后续出站（_send_for）自动携带会话
-    send = ex._send_for("s1")
+    # 后续出站（send_for）自动携带会话
+    send = ctx.send_for("s1")
     await send(_probe_req("http://t/x"))
-    assert guard.sent[-1][1] is ex._sessions["s1"]
+    assert guard.sent[-1][1] is ctx.sessions["s1"]
 
 
 def _probe_req(url):
@@ -187,11 +188,11 @@ def _probe_req(url):
 async def test_analyze_without_llm_is_noop(make):
     """降级：llm=None 时 ANALYZE 不调 agent、无会话（M1 行为）。"""
     ex, _, guard, _ = await make(llm=None)
-    ex._sitemaps["s1"] = _sitemap()
-    await ex.execute(PhaseTask(scan_id="s1", target="http://t/",
-                               phase=ScanPhase.ANALYZE))
-    assert "s1" not in ex._recon
-    assert "s1" not in ex._sessions
+    task = PhaseTask(scan_id="s1", target="http://t/", phase=ScanPhase.ANALYZE)
+    ex._ctx_for(task).sitemaps["s1"] = _sitemap()
+    await ex.execute(task)
+    assert not ex._ctx_for(task).recon_outputs
+    assert not ex._ctx_for(task).sessions
     assert not guard.sent
 
 
@@ -200,9 +201,9 @@ async def test_detect_skips_untestable_entries(make):
     ex, store, _, _ = await make(llm=None)
     await store.create_scan("http://t/", ["xss-reflected"])
     sid = (await store.list_scans())[0].id
-    ex._sitemaps[sid] = _sitemap()
-    await ex.execute(PhaseTask(scan_id=sid, target="http://t/",
-                               phase=ScanPhase.DETECT))
+    task = PhaseTask(scan_id=sid, target="http://t/", phase=ScanPhase.DETECT)
+    ex._ctx_for(task).sitemaps[sid] = _sitemap()
+    await ex.execute(task)
     findings = await store.get_findings(sid)
     assert [f.entry_id for f in findings] == ["s1:e1"]
 
@@ -218,13 +219,13 @@ async def test_triage_real_llm_writes_verdict_reason_and_traces(make):
                           ensure_ascii=False)
 
     ex, store, _, _ = await make(script=script)
-    ex._sitemaps["s1"] = _sitemap()
+    task = PhaseTask(scan_id="s1", target="http://t/", phase=ScanPhase.TRIAGE)
+    ex._ctx_for(task).sitemaps["s1"] = _sitemap()
     await store.create_scan("http://t/", [])
     await store.upsert_finding(Finding(
         id="s1:f1", scan_id="s1", check_id="xss-reflected", entry_id="s1:e1",
         severity="high", status="verified"))
-    await ex.execute(PhaseTask(scan_id="s1", target="http://t/",
-                               phase=ScanPhase.TRIAGE))
+    await ex.execute(task)
     rows = (await store.get_trace_timeline("s1")).agent_traces
     assert len(rows) >= 1 and rows[0].role == "triage"
     f = (await store.get_findings("s1"))[0]
@@ -272,7 +273,6 @@ async def test_report_narratives_flow_to_hook(make):
         return json.dumps({"sections": sections}, ensure_ascii=False)
 
     ex, store, _, hooks = await make(script=script)
-    ex._sitemaps["s1"] = _sitemap()
     await store.create_scan("http://t/", ["xss-reflected"])
     sid = (await store.list_scans())[0].id
     await store.upsert_finding(Finding(
@@ -296,16 +296,16 @@ async def test_report_without_llm_passes_none(make):
 
 
 def test_sitemap_digest_shape():
-    digest = _sitemap_digest(_sitemap())
+    digest = sitemap_digest(_sitemap())
     assert "stats=" in digest and "s1:e1 [form] POST http://t/form" in digest
     assert "q@form=?" in digest
 
 
 def test_cookies_from_headers():
-    got = _cookies_from_headers({"Set-Cookie": "PHPSESSID=abc; Path=/; HttpOnly",
-                                 "Content-Type": "text/html"})
+    got = cookies_from_headers({"Set-Cookie": "PHPSESSID=abc; Path=/; HttpOnly",
+                                "Content-Type": "text/html"})
     assert got == {"PHPSESSID": "abc"}
-    assert _cookies_from_headers({"content-type": "text/html"}) == {}
+    assert cookies_from_headers({"content-type": "text/html"}) == {}
 
 
 def test_llm_env_all_or_nothing():
