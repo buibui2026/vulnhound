@@ -4,7 +4,7 @@
 过期 → EXPIRED；检测项不在白名单 → CHECK_NOT_ALLOWED；全过 → 放行并返回记录。
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from fnmatch import fnmatch
 
 from pydantic import BaseModel
@@ -39,8 +39,8 @@ class AuthorizationMatcher:
                 deny=DenyReason.CI_MODE if ci else DenyReason.UNAUTHORIZED,
             )
         # 取最晚过期者（多条命中时最宽容判定仍受过期与白名单约束）
-        rec = max(hits, key=lambda r: r.expires_at)
-        if rec.expires_at <= now:
+        rec = max(hits, key=lambda r: _aware(r.expires_at))
+        if _aware(rec.expires_at) <= _aware(now):
             return MatchResult(allowed=False, deny=DenyReason.EXPIRED)
         if not self._check_allowed(rec.allowed_check_ids, check_id):
             return MatchResult(allowed=False, deny=DenyReason.CHECK_NOT_ALLOWED)
@@ -56,3 +56,8 @@ class AuthorizationMatcher:
         if check_id is None:
             return False
         return check_id in allowed
+
+
+def _aware(dt: datetime) -> datetime:
+    """naive 视为 UTC（ISO 字符串可能不带时区）。"""
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
