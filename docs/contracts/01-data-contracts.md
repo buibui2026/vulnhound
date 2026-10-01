@@ -117,6 +117,7 @@ class OutboundRequest(BaseModel):
     method: str
     check_id: str | None = None
     initiator: str                            # "detector:sqli-error" / "tool:http_request" / "mcp:nmap"
+    scan_id: str = ""                         # 关联扫描（trace 归因）
 
 class DenyReason(str, Enum):
     UNAUTHORIZED = "unauthorized"             # 未命中清单

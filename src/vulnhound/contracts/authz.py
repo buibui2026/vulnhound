@@ -43,12 +43,13 @@ class ApprovalDecision(BaseModel):
 
 
 class OutboundRequest(BaseModel):
-    """所有出站请求的门卫入参。initiator 用于 trace 归因。"""
+    """所有出站请求的门卫入参。initiator 用于 trace 归因，scan_id 关联取证链。"""
 
     url: str
     method: str
     check_id: str | None = None
     initiator: str  # "detector:sqli-error" / "tool:http_request" / "mcp:nmap"
+    scan_id: str = ""  # probe/detector 出站关联的扫描（trace 归因）
 
 
 class DenyReason(str, Enum):

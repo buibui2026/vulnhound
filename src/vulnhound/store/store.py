@@ -8,7 +8,7 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self
 
@@ -127,8 +127,7 @@ class SqliteStore:
                     "SELECT * FROM scans WHERE id=?", (scan_id,)
                 ))
                 if not cur:
-                    await self.db.execute("ROLLBACK")
-                    raise ScanNotFound(scan_id)
+                    raise ScanNotFound(scan_id)  # except 统一 ROLLBACK
                 row = cur[0]
                 current = ScanState(row["state"])
                 target = next_state(current, event)  # 非法组合抛 IllegalTransition
@@ -148,7 +147,8 @@ class SqliteStore:
                 )
                 await self.db.execute("COMMIT")
             except Exception:
-                await self.db.execute("ROLLBACK")
+                if self._db.in_transaction:
+                    await self.db.execute("ROLLBACK")
                 raise
         return ScanRow(
             id=scan_id, target_id=row["target_id"], state=target, phase=new_phase,
@@ -190,7 +190,7 @@ class SqliteStore:
         rows = await self.db.execute_fetchall(
             "SELECT * FROM authorizations ORDER BY id DESC"
         )
-        return [_parse_record(r) for r in rows if fnmatch(url, r["target_pattern"])]
+        return [_parse_record(r) for r in rows if fnmatchcase(url, r["target_pattern"])]
 
     async def revoke_authorization(self, target_pattern: str) -> None:
         async with self._write_lock:
@@ -210,6 +210,15 @@ class SqliteStore:
                  row.ts.isoformat() if row.ts else _now()),
             )
         return trace_id
+
+    async def update_http_trace(
+        self, trace_id: str, *, status: int | None, latency_ms: float | None
+    ) -> None:
+        async with self._write_lock:
+            await self.db.execute(
+                "UPDATE http_trace SET status=?, latency_ms=? WHERE id=?",
+                (status, latency_ms, trace_id),
+            )
 
     async def append_agent_trace(self, row: AgentTraceRow) -> None:
         async with self._write_lock:

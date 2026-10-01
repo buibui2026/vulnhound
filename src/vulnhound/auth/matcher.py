@@ -5,7 +5,7 @@
 """
 
 from datetime import UTC, datetime
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 
 from pydantic import BaseModel
 
@@ -32,7 +32,7 @@ class AuthorizationMatcher:
         now: datetime,
         ci: bool,
     ) -> MatchResult:
-        hits = [r for r in records if fnmatch(url, r.target_pattern)]
+        hits = [r for r in records if fnmatchcase(url, r.target_pattern)]
         if not hits:
             return MatchResult(
                 allowed=False,

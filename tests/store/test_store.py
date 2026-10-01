@@ -82,3 +82,10 @@ async def test_list_scans_filters_by_state(store):
     await store.transition_scan(a.id, ScanEvent.SUBMIT, trigger="api")
     awaiting = await store.list_scans(states=[ScanState.AWAITING_APPROVAL])
     assert [r.id for r in awaiting] == [a.id]
+
+
+async def test_transition_missing_scan_raises_scan_not_found(store):
+    from vulnhound.contracts.errors import ScanNotFound
+
+    with pytest.raises(ScanNotFound):  # 不得被 OperationalError 顶替
+        await store.transition_scan("no-such-scan", ScanEvent.SUBMIT, trigger="api")

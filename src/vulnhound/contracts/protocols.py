@@ -124,7 +124,9 @@ class Store(Protocol):
     # —— trace（D2，不变量 D 的落点）——
     async def append_http_trace(self, row: HttpTraceRow) -> str: ...  # 返回 trace_id
 
-    async def append_agent_trace(self, row: AgentTraceRow) -> None: ...
+    async def update_http_trace(
+        self, trace_id: str, *, status: int | None, latency_ms: float | None
+    ) -> None: ...  # 发包后回填结果（trace 行先于包存在）
 
     # —— finding / 证据 ——
     async def save_evidence(self, finding_id: str, ev: Evidence) -> str: ...
