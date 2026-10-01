@@ -1,6 +1,5 @@
 """令牌桶契约测试：容量内立即放行，超出后按速率等待。"""
 
-import pytest
 
 from vulnhound.auth.ratelimit import TokenBucket
 
