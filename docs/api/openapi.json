@@ -192,6 +192,20 @@
         "title": "AuthorizationRecord",
         "type": "object"
       },
+      "Body_install_skill_skills_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_install_skill_skills_post",
+        "type": "object"
+      },
       "Evidence": {
         "description": "单条取证：请求/响应片段 + 复现步骤 + http_trace 锚点。",
         "properties": {
@@ -442,20 +456,6 @@
           "ts"
         ],
         "title": "HttpTraceRow",
-        "type": "object"
-      },
-      "InstallSkillRequest": {
-        "description": "POST /skills：从本地路径或 git URL 安装技能目录。",
-        "properties": {
-          "source": {
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source"
-        ],
-        "title": "InstallSkillRequest",
         "type": "object"
       },
       "MountMcpRequest": {
@@ -1607,12 +1607,13 @@
         ]
       },
       "post": {
+        "description": "multipart ZIP 上传安装（spec §4 #8）：解压校验 SKILL.md，失败 422 零残留。",
         "operationId": "install_skill_skills_post",
         "requestBody": {
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/InstallSkillRequest"
+                "$ref": "#/components/schemas/Body_install_skill_skills_post"
               }
             }
           },

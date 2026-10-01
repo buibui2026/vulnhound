@@ -176,37 +176,11 @@ async def test_snapshot_has_progress_fields(client):
     assert snap["progress"]["phases_done"] >= 1
 
 
-# —— M4 插件面：/skills 与 /mcps 全路由 ——
-
-
-def _skill_source(tmp_path) -> str:
-    src = tmp_path / "skill-src" / "fp-patterns"
-    src.mkdir(parents=True)
-    (src / "SKILL.md").write_text(
-        "---\nname: fp-patterns\ndescription: 误报模式库\n---\n\n# 全文", encoding="utf-8")
-    return str(src.parent)
+# —— M4 插件面：/mcps 全路由（/skills 的 ZIP multipart 契约见 test_skills_zip.py）——
 
 
 def _echo_cmd() -> list[str]:
     return [sys.executable, "tests/mcp/echo_server.py"]
-
-
-async def test_skill_install_list_delete(client, tmp_path):
-    r = await client.post("/skills", json={"source": _skill_source(tmp_path)})
-    assert r.status_code == 201
-    assert any(m["name"] == "fp-patterns" for m in r.json()["installed"])
-    lst = await client.get("/skills")
-    assert lst.status_code == 200
-    assert any(m["name"] == "fp-patterns" for m in lst.json())
-    d = await client.delete("/skills/fp-patterns")
-    assert d.status_code == 200
-    lst2 = await client.get("/skills")
-    assert not any(m["name"] == "fp-patterns" for m in lst2.json())
-
-
-async def test_skill_invalid_source_maps_422(client, tmp_path):
-    r = await client.post("/skills", json={"source": str(tmp_path / "nope")})
-    assert r.status_code == 422 and r.json()["error"] == "PluginError"
 
 
 async def test_mcp_mount_requires_explicit_trust(client):

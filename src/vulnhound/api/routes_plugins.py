@@ -1,8 +1,8 @@
 """插件面路由：skills/mcps 安装、挂载（信任确认）、卸载（M4 全路由收口）。"""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, UploadFile
 
-from vulnhound.contracts.service_io import InstallSkillRequest, MountMcpRequest
+from vulnhound.contracts.service_io import MountMcpRequest
 from vulnhound.contracts.skills import SkillMeta
 
 router = APIRouter(tags=["plugins"])
@@ -17,9 +17,10 @@ async def list_skills(request: Request) -> list[SkillMeta]:
 
 
 @router.post("/skills", status_code=201)
-async def install_skill(req: InstallSkillRequest, request: Request) -> dict:
-    metas = await request.app.state.plugin_service.install_skill(req.source)
-    return {"installed": metas}
+async def install_skill(file: UploadFile, request: Request) -> dict:
+    """multipart ZIP 上传安装（spec §4 #8）：解压校验 SKILL.md，失败 422 零残留。"""
+    meta = await request.app.state.plugin_service.install_from_zip(await file.read())
+    return {"status": "installed", "skill": meta}
 
 
 @router.delete("/skills/{name}")

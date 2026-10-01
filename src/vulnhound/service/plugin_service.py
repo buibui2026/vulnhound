@@ -33,12 +33,16 @@ class PluginService:
     async def list_skills(self) -> list[SkillMeta]:
         return self._library.list_skills()
 
-    async def install_skill(self, source: str) -> list[SkillMeta]:
-        metas = self._library.install_from(source)  # 非法源抛 PluginError（422）
-        for m in metas:
-            await self._store.save_plugin_registration(PluginRegistration(
-                kind="skill", name=m.name, spec={"source": source}))
-        return metas
+    async def install_from_zip(self, zip_bytes: bytes) -> SkillMeta:
+        """ZIP 上传安装单个技能（api multipart 唯一入口）。
+
+        非法 ZIP / 无 SKILL.md / frontmatter 缺必填均抛 PluginError（422），
+        失败零残留；成功即拷入文件系统并登记安装来源。
+        """
+        meta = self._library.install_from_zip(zip_bytes)
+        await self._store.save_plugin_registration(PluginRegistration(
+            kind="skill", name=meta.name, spec={"source": "zip-upload"}))
+        return meta
 
     async def uninstall_skill(self, name: str) -> None:
         self._library.uninstall(name)  # 未安装抛 PluginError（422）
