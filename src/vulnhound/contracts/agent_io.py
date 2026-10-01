@@ -63,6 +63,10 @@ class TriageTask(BaseModel):
     finding: Finding  # status=verified
     baseline: BaselineResponse  # 同入口基线，供对比
     trace_digest: str  # http_trace 摘要（耗时/状态码序列）
+    entry_url: str = ""  # 入口完整 URL（Agent 用 http_request 主动验证时发包目标）
+    entry_method: str = "GET"  # 入口请求方法
+    entry_params: list[dict] = []  # 入口参数（name/location/value）
+    authorized_checks: list[str] = []  # 本次扫描被授权的检测项（Agent 知道自己能测什么）
 
 
 class TriageOutput(BaseModel):

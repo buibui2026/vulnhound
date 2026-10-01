@@ -56,7 +56,13 @@ class TriageHandler:
             result = await session.run(
                 resolved_roles(self._deps)["triage"], TriageTask(
                     scan_id=task.scan_id, finding=f, baseline=baseline,
-                    trace_digest=digest), TriageOutput)
+                    trace_digest=digest,
+                    # Agent 主动验证所需的完整上下文
+                    entry_url=entries[f.entry_id].url if f.entry_id in entries else "",
+                    entry_method=entries[f.entry_id].method if f.entry_id in entries else "GET",
+                    entry_params=[p.model_dump() for p in entries[f.entry_id].params] if f.entry_id in entries else [],
+                    authorized_checks=[c.id for c in self._deps.registry.checks()] if self._deps.registry else [],
+                ), TriageOutput)
             out = result.output
             if isinstance(out, TriageOutput) and not result.degraded:
                 await submit_triage(ctx, f.id, out.verdict, out.reason)
