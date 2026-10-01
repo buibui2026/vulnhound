@@ -9,7 +9,6 @@
 - 工具异常不炸 session：一律转 ToolResult(code="execution")。
 """
 
-from collections.abc import Awaitable, Callable
 from typing import Literal
 
 from vulnhound.contracts.authz import OutboundRequest
@@ -72,6 +71,9 @@ class ToolRegistry:
         if err is not None:
             return self._err("schema", err)
 
+        if tool.permission is Permission.NETWORK and self._gate is None:
+            return self._err("denied", "network 工具必须经 GateKeeper 出站（注册表未注入 gate）")
+
         if tool.permission is Permission.DESTRUCTIVE:
             decision_needed = await self._check_destructive(tool, args, ctx)
             if decision_needed is not None:
@@ -106,7 +108,3 @@ class ToolRegistry:
     @staticmethod
     def _err(code: Literal["schema", "denied", "timeout", "execution"], message: str) -> ToolResult:
         return ToolResult(ok=False, content=message, error=ToolError(code=code, message=message))
-
-
-Runner = Callable[[str, str, ToolCtx], Awaitable[ToolResult]]
-"""run_check 的执行注入点：由编排层接线（触发 vulndb 检测器是 A/D 线的事）。"""

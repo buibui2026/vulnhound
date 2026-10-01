@@ -6,7 +6,7 @@
 from vulnhound.contracts.errors import PluginError
 from vulnhound.contracts.protocols import ToolCtx
 from vulnhound.contracts.tools import Permission, ToolError, ToolResult
-from vulnhound.mcp.client import McpStdioClient, McpUnavailable
+from vulnhound.mcp.client import McpStdioClient, McpTimeout, McpUnavailable
 
 EMPTY_SCHEMA = {"type": "object", "properties": {}}
 
@@ -30,9 +30,12 @@ class MCPTool:
     async def run(self, args: dict, ctx: ToolCtx) -> ToolResult:
         try:
             result = await self._client.call(self.name, args)
-        except McpUnavailable as e:
+        except McpTimeout as e:
             return ToolResult(ok=False, content=str(e),
                               error=ToolError(code="timeout", message=str(e)))
+        except McpUnavailable as e:
+            return ToolResult(ok=False, content=str(e),
+                              error=ToolError(code="execution", message=str(e)))
         except PluginError as e:
             return ToolResult(ok=False, content=str(e),
                               error=ToolError(code="execution", message=str(e)))

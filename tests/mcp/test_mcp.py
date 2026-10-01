@@ -13,7 +13,7 @@ from vulnhound.contracts.errors import PluginError
 from vulnhound.contracts.protocols import Tool
 from vulnhound.contracts.tools import Permission, ToolCtx
 from vulnhound.mcp.adapter import MCPTool, map_permission
-from vulnhound.mcp.client import McpStdioClient, McpUnavailable
+from vulnhound.mcp.client import McpStdioClient, McpTimeout, McpUnavailable
 from vulnhound.mcp.registry import McpRegistry, McpServerStatus
 
 ECHO_SERVER = Path(__file__).parent / "echo_server.py"
@@ -63,8 +63,9 @@ async def test_client_call_echo():
 async def test_client_call_timeout():
     client = _client("slow", call_timeout=0.3)
     await client.start()
-    with pytest.raises(McpUnavailable, match="超时"):
+    with pytest.raises(McpTimeout, match="超时"):
         await client.call("echo", {"message": "x"})
+    assert client.status is McpServerStatus.AVAILABLE  # 超时不判死 server
     await client.stop()
 
 

@@ -26,7 +26,11 @@ class McpServerStatus(str, Enum):
 
 
 class McpUnavailable(PluginError):
-    """MCP 调用不可用（超时 / 崩溃重启后仍失败）。"""
+    """MCP 调用不可用（崩溃重启后仍失败等终态原因）。"""
+
+
+class McpTimeout(PluginError):
+    """MCP 调用超时（server 可能仍存活，不改变其状态）。"""
 
 
 class _ProcessDied(Exception):
@@ -156,7 +160,7 @@ class McpStdioClient:
             try:
                 raw = await asyncio.wait_for(self._proc.stdout.readline(), timeout)
             except TimeoutError:
-                raise McpUnavailable(f"MCP 调用超时（>{timeout}s）: {method}") from None
+                raise McpTimeout(f"MCP 调用超时（>{timeout}s）: {method}") from None
             if not raw:
                 raise _ProcessDied("stdout EOF")
             msg = json.loads(raw)

@@ -297,3 +297,16 @@ def test_builtin_network_permissions(tool_name):
     gate = FakeGate()
     tools = {"http_request": HttpRequestTool(gate), "run_check": RunCheckTool()}
     assert tools[tool_name].permission is Permission.NETWORK
+
+
+# —— 评审修复：network 档的模块级保证 ——
+
+
+async def test_network_tool_denied_without_gate():
+    """注册表保证：无 GateKeeper 时 network 工具一律拒绝（不依赖工具自觉）。"""
+    gate = FakeGate()
+    reg = _registry(None, HttpRequestTool(gate))  # 注册表未注入 gate
+    result = await reg.run("http_request",
+                           {"method": "GET", "url": "http://localhost:8080/"}, CTX)
+    assert result.ok is False and result.error.code == "denied"
+    assert gate.sends == []

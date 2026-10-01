@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel
 
-from vulnhound.skills.library import RoleMounts
+from vulnhound.skills.library import read_role_overrides
 
 ROLES_DIR = Path(__file__).parent / "roles"
 ROLE_NAMES = ("recon", "attack", "triage", "report")
@@ -42,19 +42,5 @@ def load_roles(project_root: Path | None = None) -> dict[str, RoleDef]:
 
 
 def _project_overrides(project_root: Path) -> dict[str, dict]:
-    """解析 .vh/agents.yaml 为 {role: {字段: 值}}（forced_skills 走 RoleMounts 同源解析）。"""
-    f = project_root / ".vh" / "agents.yaml"
-    if not f.is_file():
-        return {}
-    data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-    mounts = RoleMounts.from_project(project_root)
-    overrides: dict[str, dict] = {}
-    for role, cfg in data.items():
-        if not isinstance(cfg, dict):
-            continue
-        override = dict(cfg)
-        forced = mounts.forced_for(role)
-        if forced:
-            override["forced_skills"] = forced
-        overrides[role] = override
-    return overrides
+    """.vh/agents.yaml 的解析统一走 skills.read_role_overrides（唯一解析点）。"""
+    return read_role_overrides(project_root)

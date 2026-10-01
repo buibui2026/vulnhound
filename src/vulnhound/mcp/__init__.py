@@ -5,6 +5,7 @@ from vulnhound.mcp.client import (
     PROTOCOL_VERSION,
     McpServerStatus,
     McpStdioClient,
+    McpTimeout,
     McpUnavailable,
 )
 from vulnhound.mcp.registry import McpRegistry, ServerInfo
@@ -16,6 +17,7 @@ __all__ = [
     "McpRegistry",
     "McpServerStatus",
     "McpStdioClient",
+    "McpTimeout",
     "McpUnavailable",
     "ServerInfo",
     "map_permission",

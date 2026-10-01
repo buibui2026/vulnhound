@@ -12,9 +12,9 @@ from collections.abc import Awaitable, Callable
 
 from vulnhound.contracts.authz import OutboundRequest
 from vulnhound.contracts.engine import SiteMap
-from vulnhound.contracts.protocols import GateKeeper, ToolCtx
+from vulnhound.contracts.protocols import GateKeeper
 from vulnhound.contracts.results import Finding
-from vulnhound.contracts.tools import Permission, ToolError, ToolResult
+from vulnhound.contracts.tools import Permission, ToolCtx, ToolError, ToolResult
 
 SitemapProvider = Callable[[str], Awaitable[SiteMap | None]]
 FindingsProvider = Callable[[str, list[str] | None], Awaitable[list[Finding]]]

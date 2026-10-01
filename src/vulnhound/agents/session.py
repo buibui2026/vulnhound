@@ -2,8 +2,10 @@
 
 messages + tools(schema) → LLM → tool_calls（白名单校验→执行→结果回填→继续）
 或 文本输出 → JSON 解析（schema 校验，失败带错误反馈重试 1 次）→ 返回。
-熔断：max_turns / max_tokens，超限走降级（不抛异常）；LLM 不可用立即降级。
-出站受控：工具只经白名单内的 Tool，Tool 经 GateKeeper（tools 层保证）。
+熔断：max_turns（每轮 LLM 调用计 1）/ max_tokens（剩余预算作为 max_tokens 下传），
+超限走降级（不抛异常）；LLM 不可用立即降级。
+强制挂载：role.forced_skills 的全文经 skill_loader 预注入 system prompt。
+可审计：每次 LLM 调用落一行 agent_traces（03 运行时契约）。
 """
 
 import hashlib
@@ -17,14 +19,16 @@ from pydantic import BaseModel, ValidationError
 
 from vulnhound.agents.degrade import degrade_output
 from vulnhound.agents.roles import RoleDef
-from vulnhound.contracts.errors import LLMUnavailable
+from vulnhound.contracts.errors import LLMUnavailable, PluginError
 from vulnhound.contracts.llm import LLMMessage
 from vulnhound.contracts.protocols import LLMClient
 from vulnhound.contracts.rows import AgentTraceRow
+from vulnhound.contracts.skills import SkillContent
 from vulnhound.contracts.tools import ToolCtx, ToolError, ToolResult
 from vulnhound.tools.registry import ToolRegistry
 
 TraceSink = Callable[[AgentTraceRow], Awaitable[None]]
+SkillLoader = Callable[[str], Awaitable[SkillContent]]
 
 _MAX_CONTEXT_MESSAGES = 24  # 超出即截断中段（保 system + 首任务 + 最近若干条）
 _TAIL_KEEP = 12
@@ -43,60 +47,73 @@ class AgentSession:
 
     def __init__(self, *, scan_id: str, llm: LLMClient | None,
                  registry: ToolRegistry, skills_index: str | None = None,
-                 trace_sink: TraceSink | None = None):
+                 trace_sink: TraceSink | None = None,
+                 skill_loader: SkillLoader | None = None):
         self._scan_id = scan_id
         self._llm = llm
         self._registry = registry
         self._skills_index = skills_index
         self._trace_sink = trace_sink
+        self._skill_loader = skill_loader
 
     async def run(self, role: RoleDef, task: BaseModel, output_model: type) -> AgentResult:
         ctx = ToolCtx(scan_id=self._scan_id, initiator=role.name)
         state = _RunState(role, task)
 
         if self._llm is None:
-            return await self._finish(role, state, degraded=True, reason="未配置 LLM")
-        messages = [LLMMessage(role="system", content=self._system_prompt(role)),
+            return AgentResult(output=degrade_output(role.name, task), degraded=True,
+                               reason="未配置 LLM")
+        messages = [LLMMessage(role="system", content=await self._system_prompt(role)),
                     LLMMessage(role="user", content=task.model_dump_json())]
         state.messages = messages
 
         while True:
             budget_reason = state.check_budget()
             if budget_reason:
-                return await self._finish(role, state, degraded=True, reason=budget_reason)
+                return AgentResult(output=degrade_output(role.name, task),
+                                   degraded=True, reason=budget_reason)
             try:
                 resp = await self._llm.complete(
                     state.shrunk_messages(),
                     tools=self._registry.schemas(role.tools),
+                    max_tokens=state.remaining_tokens(),
                 )
             except LLMUnavailable as e:
-                return await self._finish(role, state, degraded=True, reason=str(e))
+                return AgentResult(output=degrade_output(role.name, task),
+                                   degraded=True, reason=str(e))
+            state.turns += 1
             state.add_usage(resp.usage.prompt_tokens, resp.usage.completion_tokens)
 
             if resp.finish_reason == "tool_calls" and resp.tool_calls:
                 state.append(LLMMessage(role="assistant", content=resp.content,
                                         tool_calls=resp.tool_calls))
+                round_tools: list[str] = []
                 for tc in resp.tool_calls:
                     result = await self._execute_tool(tc.name, tc.arguments, role, ctx)
-                    state.record_tool(tc.name)
+                    round_tools.append(tc.name)
                     state.append(LLMMessage(role="tool", content=result.content,
                                             tool_call_id=tc.id))
+                await self._write_trace(role, state, tools=round_tools)
                 continue
 
             state.append(LLMMessage(role="assistant", content=resp.content))
             parsed = _extract_json(resp.content or "")
             error = None
+            out = None
             if parsed is None:
                 error = "输出不是合法 JSON，请只输出符合 schema 的 JSON 对象"
             else:
                 try:
                     out = output_model.model_validate(parsed)
-                    return await self._finish(role, state, output=out)
                 except ValidationError as e:
                     error = f"输出不符合 schema：{e}。请修正后重新输出 JSON"
+            if out is not None:
+                await self._write_trace(role, state, tools=[], output=resp.content)
+                return AgentResult(output=out, degraded=False)
             if state.json_retried:
-                return await self._finish(role, state, degraded=True,
-                                          reason=error or "输出校验失败")
+                await self._write_trace(role, state, tools=[], output=resp.content)
+                return AgentResult(output=degrade_output(role.name, task),
+                                   degraded=True, reason=error or "输出校验失败")
             state.json_retried = True
             state.append(LLMMessage(role="user", content=error or ""))
 
@@ -118,36 +135,40 @@ class AgentSession:
                               error=ToolError(code="schema", message=message))
         return await self._registry.run(name, args, ctx)
 
-    def _system_prompt(self, role: RoleDef) -> str:
+    async def _system_prompt(self, role: RoleDef) -> str:
         parts = [role.system_prompt]
         if self._skills_index:
             parts.append(f"\n\n## 可用技能（用 load_skill 工具按需读全文）\n{self._skills_index}")
+        if role.forced_skills and self._skill_loader is not None:
+            blocks = []
+            for name in role.forced_skills:
+                try:
+                    content = await self._skill_loader(name)
+                except (PluginError, KeyError):
+                    continue  # 缺技能仅告警不阻塞（08-skills.md 错误处理）
+                blocks.append(f"## 强制技能：{name}\n{content.body}")
+            if blocks:
+                parts.append("\n\n" + "\n\n".join(blocks))
         return "".join(parts)
 
-    async def _finish(self, role: RoleDef, state: "_RunState", *,
-                      output: Any = None, degraded: bool = False,
-                      reason: str | None = None) -> AgentResult:
-        final_output = degrade_output(role.name, state.task) if degraded else output
-        await self._write_trace(role, state, final_output)
-        return AgentResult(output=final_output, degraded=degraded, reason=reason)
-
-    async def _write_trace(self, role: RoleDef, state: "_RunState", output: Any) -> None:
+    async def _write_trace(self, role: RoleDef, state: "_RunState", *,
+                           tools: list[str], output: str | None = None) -> None:
+        """每次 LLM 调用落一行 agent_traces（末轮携带输出摘要）。"""
         if self._trace_sink is None:
             return
-        digest_text = json.dumps(
-            [m.model_dump(exclude_none=True) for m in state.messages], ensure_ascii=False)
-        output_text = (
-            output.model_dump_json() if isinstance(output, BaseModel) else repr(output)
-        )
+        digest = hashlib.sha256(
+            (output or "").encode()).hexdigest()[:16]
         await self._trace_sink(AgentTraceRow(
             id=uuid.uuid4().hex[:12],
             scan_id=self._scan_id,
             role=role.name,
-            messages_digest=hashlib.sha256(digest_text.encode()).hexdigest()[:16],
-            tool_calls=state.tool_names,
-            tokens_in=state.tokens_in,
-            tokens_out=state.tokens_out,
-            output_digest=hashlib.sha256(output_text.encode()).hexdigest()[:16],
+            messages_digest=hashlib.sha256(json.dumps(
+                [m.model_dump(exclude_none=True) for m in state.messages],
+                ensure_ascii=False).encode()).hexdigest()[:16],
+            tool_calls=tools,
+            tokens_in=state.last_tokens_in,
+            tokens_out=state.last_tokens_out,
+            output_digest=digest,
             ts=datetime.now(UTC),
         ))
 
@@ -162,8 +183,9 @@ class _RunState:
         self.turns = 0
         self.tokens_in = 0
         self.tokens_out = 0
+        self.last_tokens_in = 0
+        self.last_tokens_out = 0
         self.json_retried = False
-        self.tool_names: list[str] = []
 
     def append(self, msg: LLMMessage) -> None:
         self.messages.append(msg)
@@ -171,10 +193,8 @@ class _RunState:
     def add_usage(self, tin: int, tout: int) -> None:
         self.tokens_in += tin
         self.tokens_out += tout
-
-    def record_tool(self, name: str) -> None:
-        self.tool_names.append(name)
-        self.turns += 1
+        self.last_tokens_in = tin
+        self.last_tokens_out = tout
 
     def check_budget(self) -> str | None:
         if self.turns >= self.role.max_turns:
@@ -183,13 +203,22 @@ class _RunState:
             return f"max_tokens 熔断（{self.tokens_in + self.tokens_out}）"
         return None
 
+    def remaining_tokens(self) -> int:
+        return max(1, self.role.max_tokens - self.tokens_in - self.tokens_out)
+
     def shrunk_messages(self) -> list[LLMMessage]:
-        """上下文截断：保 system + 首任务 + 最近 _TAIL_KEEP 条，中段折叠。"""
+        """上下文截断：保 system + 首任务 + 最近 _TAIL_KEEP 条，中段折叠为摘要。"""
         if len(self.messages) <= _MAX_CONTEXT_MESSAGES:
             return self.messages
         head = self.messages[:2]
         tail = self.messages[-_TAIL_KEEP:]
-        folded = LLMMessage(role="user", content="[上下文已截断：中段消息省略]")
+        middle = self.messages[2:-_TAIL_KEEP]
+        tool_results = sum(1 for m in middle if m.role == "tool")
+        folded = LLMMessage(
+            role="user",
+            content=f"[上下文已截断：省略 {len(middle)} 条中段消息，"
+                    f"其中工具结果 {tool_results} 条（摘要：均已完成并回填）]",
+        )
         return head + [folded] + tail
 
 

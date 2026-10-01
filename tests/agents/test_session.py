@@ -26,14 +26,14 @@ def _tool_call(call_id, name, args):
 
 
 class FakeLLM:
-    """脚本化 LLM：按序出队响应；记录每次收到的 messages/tools。"""
+    """脚本化 LLM：按序出队响应；记录每次收到的 messages/tools/max_tokens。"""
 
     def __init__(self, responses):
         self._responses = list(responses)
-        self.calls: list[tuple[list[LLMMessage], list[dict] | None]] = []
+        self.calls: list[tuple[list[LLMMessage], list[dict] | None, int | None]] = []
 
     async def complete(self, messages, *, tools=None, model=None, max_tokens=None):
-        self.calls.append((list(messages), tools))
+        self.calls.append((list(messages), tools, max_tokens))
         if not self._responses:
             raise LLMUnavailable("脚本耗尽")
         return self._responses.pop(0)
@@ -88,13 +88,15 @@ async def test_happy_path_tool_roundtrip_then_json():
     # 第二轮 LLM 收到工具结果消息
     msgs2 = llm.calls[1][0]
     assert msgs2[-1].role == "tool" and msgs2[-1].tool_call_id == "c1"
-    # trace 落一行：token 累计 + 工具序列 + 角色归因
-    assert len(sink.rows) == 1
-    row = sink.rows[0]
-    assert row.role == "triage" and row.scan_id == "s1"
-    assert row.tokens_in == 20 and row.tokens_out == 10
-    assert row.tool_calls == ["get_findings"]
-    assert row.output_digest
+    # 每次 LLM 调用各落一行 trace（03 运行时契约：行为可审计）
+    assert len(sink.rows) == 2
+    first, final = sink.rows
+    assert first.role == "triage" and first.scan_id == "s1"
+    assert first.tool_calls == ["get_findings"] and first.tokens_in == 10
+    assert final.tool_calls == [] and final.output_digest  # 末行携带输出摘要
+    # 每轮向 LLM 传剩余 token 预算（协议 max_tokens 参数）
+    assert llm.calls[0][2] == role.max_tokens
+    assert llm.calls[1][2] == role.max_tokens - 15
 
 
 async def test_invalid_json_retries_once_with_feedback():
@@ -264,3 +266,38 @@ def _attack_task():
 def _recon_task():
     from vulnhound.contracts.agent_io import ReconTask
     return ReconTask(scan_id="s1", sitemap_digest="2 入口")
+
+
+# —— 评审修复：强制挂载 / 白名单外工具的 trace ——
+
+
+async def test_forced_skills_full_text_injected_into_system_prompt():
+    from vulnhound.contracts.skills import SkillContent, SkillMeta
+
+    async def loader(name):
+        return SkillContent(meta=SkillMeta(name=name, description="d"),
+                            body=f"# {name} 全文")
+
+    llm = FakeLLM([_text(json.dumps(VALID_TRIAGE))])
+    reg = ToolRegistry()
+    session = AgentSession(scan_id="s1", llm=llm, registry=reg,
+                           skills_index=None, trace_sink=_Sink(),
+                           skill_loader=loader)
+    role = load_roles()["triage"]  # 内置强制挂载 false-positive-patterns
+    await session.run(role, _triage_task(), TriageOutput)
+    system = llm.calls[0][0][0]
+    assert "false-positive-patterns 全文" in system.content
+
+
+async def test_forced_skill_missing_degrades_gracefully():
+    async def loader(name):
+        raise KeyError(name)
+
+    llm = FakeLLM([_text(json.dumps(VALID_TRIAGE))])
+    reg = ToolRegistry()
+    session = AgentSession(scan_id="s1", llm=llm, registry=reg,
+                           skills_index=None, trace_sink=_Sink(),
+                           skill_loader=loader)
+    role = load_roles()["triage"]
+    result = await session.run(role, _triage_task(), TriageOutput)  # 缺技能不炸
+    assert result.degraded is False

@@ -117,6 +117,21 @@ class SkillLibrary:
         return bases
 
 
+def read_role_overrides(project_root: Path) -> dict[str, dict]:
+    """读取 .vh/agents.yaml 的角色覆写（{role: {字段: 值}}）。
+
+    本函数是该文件的唯一解析点（agents/roles.py 与 RoleMounts 共用）。
+    """
+    f = project_root / ".vh" / "agents.yaml"
+    if not f.is_file():
+        return {}
+    try:
+        data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as e:
+        raise PluginError(f".vh/agents.yaml 非法: {e}") from e
+    return {role: cfg for role, cfg in data.items() if isinstance(cfg, dict)}
+
+
 class RoleMounts:
     """角色强制挂载配置（.vh/agents.yaml 的 forced_skills）。"""
 
@@ -125,15 +140,8 @@ class RoleMounts:
 
     @classmethod
     def from_project(cls, project_root: Path) -> "RoleMounts":
-        f = project_root / ".vh" / "agents.yaml"
-        if not f.is_file():
-            return cls({})
-        try:
-            data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-        except yaml.YAMLError as e:
-            raise PluginError(f".vh/agents.yaml 非法: {e}") from e
         forced = {role: list(cfg.get("forced_skills", []))
-                  for role, cfg in data.items() if isinstance(cfg, dict)}
+                  for role, cfg in read_role_overrides(project_root).items()}
         return cls(forced)
 
     def forced_for(self, role: str) -> list[str]:
