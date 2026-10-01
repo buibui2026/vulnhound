@@ -9,6 +9,9 @@ build/
 .venv/
 .env
 
+# Frontend（frontend/dist 已被上面的 dist/ 覆盖）
+node_modules/
+
 # Tooling caches
 .pytest_cache/
 .ruff_cache/
