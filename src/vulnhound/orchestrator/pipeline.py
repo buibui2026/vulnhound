@@ -13,6 +13,7 @@ from vulnhound.contracts.state import ScanPhase
 from vulnhound.engine.baseline import fetch_baseline
 from vulnhound.engine.crawler import CrawlConfig
 from vulnhound.engine.login import LoginConfig
+from vulnhound.orchestrator.phases.attack import AttackAgentRunner
 from vulnhound.orchestrator.phases.base import HandlerDeps, PhaseHandler
 from vulnhound.orchestrator.phases.registry import discover_recon_hooks, discover_specs
 from vulnhound.orchestrator.scan_context import ScanContext
@@ -52,8 +53,9 @@ class ScanPipelineExecutor:
             if spec.phase is ScanPhase.RECON:  # 钩子（dotted）由 session_registration 声明
                 self._handlers[spec.phase] = cls(
                     self._deps, hooks=[_resolve(h) for h in discover_recon_hooks()])
-            elif spec.phase is ScanPhase.TRIAGE:  # fetch 显式注入（agents 系不默认依赖 engine）
-                self._handlers[spec.phase] = cls(self._deps, fetch=fetch_baseline)
+            elif spec.phase is ScanPhase.TRIAGE:  # fetch/attack 显式注入（agents 系不默认依赖 engine）
+                self._handlers[spec.phase] = cls(self._deps, fetch=fetch_baseline,
+                                                attack=AttackAgentRunner(self._deps))
             else:  # CRAWL / REPORT
                 self._handlers[spec.phase] = cls(self._deps)
         # 完整性预检前置（第一遍后、crawl 注入前）：CRAWL 缺失在此友好报错而非 KeyError
@@ -79,6 +81,14 @@ class ScanPipelineExecutor:
                               registry=self._deps.registry)
             self._contexts[task.scan_id] = ctx
         return ctx
+
+    def set_retest_filter(self, scan_id: str,
+                          entry_ids: list[str] | None,
+                          check_ids: list[str] | None) -> None:
+        """定向复测范围（RETEST 提交前调用；detect 按此过滤入口/检测项）。"""
+        ctx = self._ctx_for(PhaseTask(scan_id=scan_id, target="", phase=ScanPhase.RECON))
+        ctx.retest_entries = set(entry_ids) if entry_ids else None
+        ctx.retest_checks = set(check_ids) if check_ids else None
 
     async def execute(self, task: PhaseTask) -> None:
         await self._handlers[task.phase].handle(self._ctx_for(task), task)

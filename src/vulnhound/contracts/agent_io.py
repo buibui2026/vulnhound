@@ -39,22 +39,6 @@ class ReconOutput(BaseModel):
     login_plan: LoginPlan | None
 
 
-# —— §2 Attack（detect 阶段按需增强，可选）——
-
-
-class AttackTask(BaseModel):
-    entry: Entry
-    baseline: BaselineResponse
-    check: CheckDef  # 含 payload 集
-
-
-class AttackOutput(BaseModel):
-    entry_id: EntryId
-    check_id: str
-    payloads: list[str]  # 定制 payload（仍经 ctx.send 发送）
-    rationale: str
-
-
 # —— §3 Triage（triage 阶段）——
 
 
@@ -73,6 +57,34 @@ class TriageOutput(BaseModel):
     finding_id: str
     verdict: Literal["confirmed", "false_positive", "needs_review"]
     reason: str  # 落库可审计
+
+
+# —— §3.5 Attack（verify 后的 LLM 深挖：反馈驱动自适应 payload）——
+
+
+class AttackTask(BaseModel):
+    """给 Attack Agent 的候选漏洞深挖任务：Agent 看基线与命中信号后
+    自行决定补哪些 payload、打几发（预算内），经 http_request 亲证。"""
+
+    scan_id: str
+    finding: Finding  # status=verified
+    check_id: str
+    baseline: BaselineResponse  # 同入口基线，供对比
+    matched_signal: str  # 引擎检测器命中的信号（Attack 的起点线索）
+    trace_digest: str  # http_trace 摘要（耗时/状态码序列）
+    entry_url: str = ""  # 入口完整 URL（Agent 发包目标）
+    entry_method: str = "GET"
+    entry_params: list[dict] = []  # 入口参数（name/location/value）
+    authorized_checks: list[str] = []
+
+
+class AttackOutput(BaseModel):
+    finding_id: str
+    exploited: bool  # True=确认可利用 / False=判定误报或不成立
+    severity: Literal["critical", "high", "medium", "low"] = "medium"
+    rationale: str  # 判定理由（引用响应差异，可审计）
+    proof_request: str = ""  # 证明请求（方法+URL+payload 摘要）
+    proof_response: str = ""  # 证明响应摘要
 
 
 # —— §4 Report（report 阶段）——

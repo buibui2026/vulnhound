@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from vulnhound.contracts.agent_io import TriageOutput, TriageTask
 from vulnhound.contracts.engine import BaselineResponse
 from vulnhound.contracts.state import ScanPhase
+from vulnhound.orchestrator.phases.attack import AttackAgentRunner
 from vulnhound.orchestrator.phases.agent_support import (
     agent_session,
     resolved_roles,
@@ -24,11 +25,17 @@ class TriageHandler:
     phase = ScanPhase.TRIAGE
 
     def __init__(self, deps: HandlerDeps, *,
-                 fetch: Callable[..., Awaitable[BaselineResponse]]):  # 装配层注入（agents 系不 import engine）
+                 fetch: Callable[..., Awaitable[BaselineResponse]],  # 装配层注入（agents 系不 import engine）
+                 attack: "AttackAgentRunner | None" = None):  # Agent 段前置：LLM 深挖
         self._deps = deps
         self._fetch = fetch
+        self._attack = attack
 
     async def handle(self, ctx: ScanContext, task: PhaseTask) -> None:
+        if self._attack is not None:
+            # Agent 段第一步：对 verified 逐项深挖（自适应 payload → submit_exploit）
+            pre = await ctx.store.get_findings(task.scan_id, statuses=["verified"])
+            await self._attack(ctx, task, pre)
         verified = await ctx.store.get_findings(task.scan_id, statuses=["verified"])
         if self._deps.llm is None:
             # M1 降级研判：无 LLM → verified 全部 needs_review（文案保持不变）

@@ -7,4 +7,4 @@ system_prompt: |
 tools: [get_findings, load_skill]
 forced_skills: []
 max_turns: 8
-max_tokens: 16000
+max_tokens: 48000

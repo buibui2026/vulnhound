@@ -70,7 +70,12 @@ class OpenAICompatibleClient(LLMClient):
                 raise LLMUnavailable(f"重试后仍失败: {last_error}")
             if resp.status_code >= 400:
                 raise LLMUnavailable(f"客户端错误 {resp.status_code}: {resp.text[:200]}")
-            return self._parse(resp.json())
+            try:
+                return self._parse(resp.json())
+            except (KeyError, IndexError, TypeError, ValueError) as e:
+                # 2xx 但结构异常（如错误体混入）：按不可用降级，不炸穿 phase
+                raise LLMUnavailable(
+                    f"响应结构异常（缺 {e}）: {resp.text[:120]}") from e
         raise LLMUnavailable(last_error)  # 不可达
 
     @staticmethod
@@ -89,6 +94,9 @@ class OpenAICompatibleClient(LLMClient):
                  "function": {"name": tc.name, "arguments": tc.arguments}}
                 for tc in m.tool_calls
             ]
+        if m.role == "assistant" and m.reasoning:
+            # 思维链模型（deepseek-v4-flash 等）要求 reasoning_content 随历史回传
+            d["reasoning_content"] = m.reasoning
         return d
 
     @staticmethod
@@ -115,4 +123,5 @@ class OpenAICompatibleClient(LLMClient):
                 prompt_tokens=int(usage.get("prompt_tokens", 0)),
                 completion_tokens=int(usage.get("completion_tokens", 0)),
             ),
+            reasoning=message.get("reasoning_content"),
         )

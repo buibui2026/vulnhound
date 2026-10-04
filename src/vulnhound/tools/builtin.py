@@ -19,6 +19,7 @@ from vulnhound.contracts.tools import Permission, ToolCtx, ToolError, ToolResult
 SitemapProvider = Callable[[str], Awaitable[SiteMap | None]]
 FindingsProvider = Callable[[str, list[str] | None], Awaitable[list[Finding]]]
 TriageSubmitter = Callable[[str, str, str], Awaitable[None]]
+ExploitSubmitter = Callable[[dict], Awaitable[None]]
 CheckRunner = Callable[[str, str, ToolCtx], Awaitable[ToolResult]]
 
 _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
@@ -171,3 +172,38 @@ class SubmitTriageTool:
         await self._submitter(args["finding_id"], args["verdict"], args["reason"])
         return ToolResult(ok=True,
                           content=f"已记录判定 {args['finding_id']}={args['verdict']}")
+
+
+class SubmitExploitTool:
+    """Attack 专属深挖结论提交（safe 档；落库由编排层注入的 submitter 完成）。"""
+
+    name = "submit_exploit"
+    description = ("提交一个 finding 的深挖结论（exploited + 严重级别 + 理由 + 证明请求/响应）。"
+                   "每个 finding 必须且只能提交一次")
+    permission = Permission.SAFE
+
+    def __init__(self, submitter: ExploitSubmitter | None = None):
+        self._submitter = submitter
+        self.parameters = {
+            "type": "object",
+            "properties": {
+                "finding_id": {"type": "string"},
+                "exploited": {"type": "boolean"},
+                "severity": {"type": "string",
+                             "enum": ["critical", "high", "medium", "low"]},
+                "rationale": {"type": "string"},
+                "proof_request": {"type": "string",
+                                  "description": "证明请求：方法 URL payload 摘要"},
+                "proof_response": {"type": "string",
+                                   "description": "证明响应：状态码 + 关键差异内容"},
+            },
+            "required": ["finding_id", "exploited", "severity", "rationale"],
+        }
+
+    async def run(self, args: dict, ctx: ToolCtx) -> ToolResult:
+        if self._submitter is None:
+            return _execution_error("submit_exploit 未接线（无提交器）")
+        await self._submitter(args)
+        return ToolResult(ok=True,
+                          content=f"已记录深挖结论 {args['finding_id']}: "
+                                  f"exploited={args['exploited']}")

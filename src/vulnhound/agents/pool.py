@@ -12,12 +12,14 @@ from vulnhound.skills.library import SkillLibrary
 from vulnhound.skills.tool import LoadSkillTool
 from vulnhound.tools.builtin import (
     CheckRunner,
+    ExploitSubmitter,
     FindingsProvider,
     GetFindingsTool,
     GetSitemapTool,
     HttpRequestTool,
     RunCheckTool,
     SitemapProvider,
+    SubmitExploitTool,
     SubmitTriageTool,
     TriageSubmitter,
 )
@@ -32,6 +34,7 @@ def build_builtin_pool(
     sitemap_provider: SitemapProvider | None = None,
     findings_provider: FindingsProvider | None = None,
     triage_submitter: TriageSubmitter | None = None,
+    exploit_submitter: ExploitSubmitter | None = None,
     check_runner: CheckRunner | None = None,
     load_skill_tool: Any = None,
 ) -> ToolRegistry:
@@ -43,6 +46,7 @@ def build_builtin_pool(
     registry.register(GetSitemapTool(sitemap_provider))
     registry.register(GetFindingsTool(findings_provider))
     registry.register(SubmitTriageTool(triage_submitter))
+    registry.register(SubmitExploitTool(exploit_submitter))
     if load_skill_tool is not None:
         registry.register(load_skill_tool)
     return registry

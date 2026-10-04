@@ -39,6 +39,28 @@ def resolved_roles(deps: HandlerDeps) -> dict[str, RoleDef]:
     return _DEFAULT_ROLES
 
 
+class _SessionGate:
+    """会话感知门卫：agent 工具的 http_request 复用扫描登录态（RECON 建立的
+    SessionInfo）。无 gate.send 的 session 参数透传时行为与原 gate 完全一致。"""
+
+    def __init__(self, gate, ctx: ScanContext, scan_id: str):
+        self._gate = gate
+        self._ctx = ctx
+        self._scan_id = scan_id
+
+    async def check(self, req, **kw):
+        return await self._gate.check(req, **kw)
+
+    async def send(self, req, **kw):
+        info = self._ctx.sessions.get(self._scan_id)
+        if info is not None:
+            kw.setdefault("session", info)
+        return await self._gate.send(req, **kw)
+
+    def __getattr__(self, name):
+        return getattr(self._gate, name)
+
+
 def agent_session(ctx: ScanContext, deps: HandlerDeps,
                   scan_id: str) -> AgentSession:
     """按 phase-run 组装 AgentSession：工具池提供者闭包到 deps/store。
@@ -54,12 +76,16 @@ def agent_session(ctx: ScanContext, deps: HandlerDeps,
                                 reason: str) -> None:
         await submit_triage(ctx, finding_id, verdict, reason)
 
+    async def _exploit_submitter(args: dict) -> None:
+        await submit_exploit(ctx, args)
+
     skills_index, skill_loader, skill_tool = _skill_mounts()
     pool = build_builtin_pool(
-        deps.keeper,
+        _SessionGate(deps.keeper, ctx, scan_id),
         sitemap_provider=_sitemap_provider,
         findings_provider=deps.store.get_findings,
         triage_submitter=_triage_submitter,
+        exploit_submitter=_exploit_submitter,
         load_skill_tool=skill_tool,
     )
     return AgentSession(
@@ -77,3 +103,27 @@ async def submit_triage(ctx: ScanContext, finding_id: str, verdict: str,
     chain = await ctx.store.get_finding_chain(finding_id)
     await ctx.store.upsert_finding(chain.finding.model_copy(update={
         "status": verdict, "triage_reason": reason}))
+
+
+async def submit_exploit(ctx: ScanContext, args: dict) -> None:
+    """attack 深挖结论落库唯一入口：confirmed/false_positive + 证明证据行。"""
+    from vulnhound.contracts.results import Evidence  # 局部导入避免循环依赖
+
+    chain = await ctx.store.get_finding_chain(args["finding_id"])
+    status = "confirmed" if args.get("exploited") else "false_positive"
+    reason = args.get("rationale") or ""
+    proof_req = args.get("proof_request") or ""
+    proof_resp = args.get("proof_response") or ""
+    await ctx.store.upsert_finding(chain.finding.model_copy(update={
+        "status": status,
+        "triage_reason": f"Attack 深挖：{reason}",
+    }))
+    if proof_req or proof_resp:
+        await ctx.store.save_evidence(args["finding_id"], Evidence(
+            id=f"{args['finding_id']}:exploit",
+            request_snippet=proof_req,
+            response_snippet=proof_resp,
+            poc_steps=[f"exploited={args.get('exploited')} "
+                       f"severity={args.get('severity', 'medium')}"],
+            http_trace_ids=[],
+        ))

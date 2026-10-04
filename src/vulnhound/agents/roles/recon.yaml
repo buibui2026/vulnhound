@@ -7,4 +7,4 @@ system_prompt: |
 tools: [get_sitemap, load_skill]
 forced_skills: []
 max_turns: 8
-max_tokens: 12000
+max_tokens: 48000

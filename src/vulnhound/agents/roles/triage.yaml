@@ -33,8 +33,10 @@ system_prompt: |
 
   - 你可以用 http_request 发包验证（会经授权门卫+trace）
   - payload 要无害（读数据可以，不写不删）
+  - **预算纪律**：验证请求最多 4 个，拿到证据立即停止发包；
+    每个判定都必须调用 submit_triage 提交结论——没有提交等于没做研判
   - 输出必须符合 JSON schema：{verdict, reason}
 tools: [http_request, get_sitemap, get_findings, submit_triage, load_skill]
 forced_skills: [false-positive-patterns]
 max_turns: 6
-max_tokens: 8000
+max_tokens: 48000

@@ -85,7 +85,7 @@ class AgentSession:
         if self._llm is None:
             return AgentResult(output=degrade_output(role.name, state.task), degraded=True,
                                reason="未配置 LLM")
-        messages = [LLMMessage(role="system", content=await self._system_prompt(role)),
+        messages = [LLMMessage(role="system", content=await self._system_prompt(role, output_model)),
                     LLMMessage(role="user", content=state.task.model_dump_json())]
         state.messages = messages
 
@@ -115,7 +115,8 @@ class AgentSession:
 
             if resp.finish_reason == "tool_calls" and resp.tool_calls:
                 state.append(LLMMessage(role="assistant", content=resp.content,
-                                        tool_calls=resp.tool_calls))
+                                        tool_calls=resp.tool_calls,
+                                        reasoning=resp.reasoning))
                 round_tools: list[str] = []
                 for tc in resp.tool_calls:
                     result = await self._execute_tool(tc.name, tc.arguments, role, ctx)
@@ -133,12 +134,17 @@ class AgentSession:
                 await self._write_trace(role, state, tools=round_tools)
                 continue
 
-            state.append(LLMMessage(role="assistant", content=resp.content))
+            state.append(LLMMessage(role="assistant", content=resp.content,
+                                    reasoning=resp.reasoning))
             parsed = _extract_json(resp.content or "")
             error = None
             out = None
             if parsed is None:
-                error = "输出不是合法 JSON，请只输出符合 schema 的 JSON 对象"
+                if resp.finish_reason == "length":
+                    # 输出被长度上限截断：重试要求精简，否则永远凑不出完整 JSON
+                    error = "输出因长度限制被截断，请去掉全部解释文字，只输出精简的 JSON 对象"
+                else:
+                    error = "输出不是合法 JSON，请只输出符合 schema 的 JSON 对象"
             else:
                 try:
                     out = output_model.model_validate(parsed)
@@ -185,8 +191,14 @@ class AgentSession:
                               error=ToolError(code="schema", message=message))
         return await self._registry.run(name, args, ctx)
 
-    async def _system_prompt(self, role: RoleDef) -> str:
+    async def _system_prompt(self, role: RoleDef, output_model: type | None = None) -> str:
         parts = [role.system_prompt]
+        if output_model is not None:
+            # 输出契约明示：不写清字段名，模型会自造（如 id 代替 finding_id）
+            schema = json.dumps(output_model.model_json_schema(), ensure_ascii=False, indent=1)
+            parts.append(
+                f"\n\n## 最终输出契约（结束时只输出一个符合该 JSON Schema 的 JSON 对象，"
+                f"不加任何解释或 markdown 围栏）\n{schema}")
         if self._skills_index:
             parts.append(f"\n\n## 可用技能（用 load_skill 工具按需读全文）\n{self._skills_index}")
         if role.forced_skills and self._skill_loader is not None:
