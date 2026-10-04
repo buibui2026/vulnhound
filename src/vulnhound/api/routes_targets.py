@@ -23,11 +23,12 @@ router = APIRouter(prefix="/targets", tags=["targets"])
 
 
 class TargetView(BaseModel):
-    """GET /targets 条目：连接状态来自该目标最近一次扫描的结局。"""
+    """GET /targets 条目：连接只认显式探测；扫描态来自最近一次扫描结局。"""
 
     url: str
-    connection_status: str  # connected / error / unknown
+    connection_status: str  # connected / error / unknown（仅 panel:probe 留痕）
     auth_status: str  # authorized / expired / unauthorized
+    scan_status: str = "none"  # completed / failed / running / none
     expires_at: datetime | None = None
 
 
@@ -61,15 +62,31 @@ async def list_targets(request: Request) -> list[TargetView]:
     scans = await request.app.state.scan_service.list_scans()  # 按 created_at 序
     authz = await request.app.state.auth_service.list_()
 
-    latest: dict[str, ScanState] = {}  # 后见者覆盖 = 最近一次扫描
+    latest: dict[str, ScanState] = {}  # 后见者覆盖 = 最近一次扫描（仅用于登记目标集合）
     for snap in scans:
         latest[_key(snap.target)] = snap.state
 
-    views = {key: _view(_display(key), state, authz) for key, state in latest.items()}
-    for rec in authz:  # 已授权、从未扫描的目标同样登记
+    # 连接态只认显式「测试连接」（panel:probe 留痕）：过程显示化的硬语义——
+    # 不点连接，连接徽章就不是绿（历史扫描结局不算连接步骤）。
+    probe: dict[str, str] = {}  # key → connected / error
+    store = request.app.state.runtime.store
+    for tr in await store.latest_panel_probes():
+        key = _key(tr.url)
+        if key in probe:
+            continue  # 时间倒序，首个即最新
+        probe[key] = "connected" if tr.status else "error"
+
+    def _conn_for(key: str) -> str:
+        return probe.get(key, "unknown")
+
+    views = {key: _view_conn(_display(key), _conn_for(key), authz,
+                             _scan_status(latest.get(key)))
+             for key in latest}
+    for rec in authz:  # 已授权、从未扫描的目标同样登记（连接态看探测留痕）
         key = _key(rec.target_pattern.removesuffix("*"))
         if key not in views:
-            views[key] = _view(_display(key), None, authz)
+            views[key] = _view_conn(_display(key), _conn_for(key), authz,
+                                    _scan_status(latest.get(key)))
     return list(views.values())
 
 
@@ -121,28 +138,32 @@ def _display(key: str) -> str:
     return key + "/"
 
 
-def _view(url: str, state: ScanState | None,
-          authz: list[AuthorizationRecord]) -> TargetView:
+def _scan_status(state: ScanState | None) -> str:
+    """最近一次扫描结局 → 扫描步骤态（过程链第三步只认真实扫描）。"""
+    if state is ScanState.COMPLETED:
+        return "completed"
+    if state is ScanState.FAILED:
+        return "failed"
+    if state in (ScanState.RUNNING, ScanState.RETESTING):
+        return "running"
+    return "none"
+
+
+def _view_conn(url: str, connection: str,
+               authz: list[AuthorizationRecord],
+               scan_status: str = "none") -> TargetView:
     # 授权 pattern 可能用 localhost 或 127.0.0.1——两种形态都试
     alt = url.replace("127.0.0.1", "localhost") if "127.0.0.1" in url else url.replace("localhost", "127.0.0.1")
     hits = [r for r in authz if fnmatchcase(url, r.target_pattern) or fnmatchcase(alt, r.target_pattern)]
     if not hits:
-        return TargetView(url=url, connection_status=_connection(state),
-                          auth_status="unauthorized", expires_at=None)
+        return TargetView(url=url, connection_status=connection,
+                          auth_status="unauthorized", expires_at=None,
+                          scan_status=scan_status)
     rec = max(hits, key=lambda r: _aware(r.expires_at))  # 最宽容判定（同 matcher）
     expired = _aware(rec.expires_at) <= datetime.now(UTC)
-    return TargetView(url=url, connection_status=_connection(state),
+    return TargetView(url=url, connection_status=connection, scan_status=scan_status,
                       auth_status="expired" if expired else "authorized",
                       expires_at=rec.expires_at)
-
-
-def _connection(state: ScanState | None) -> str:
-    """最近一次扫描结局 → 连接提示（实时结论以 /targets/probe 为准）。"""
-    if state is ScanState.COMPLETED:
-        return "connected"
-    if state is ScanState.FAILED:
-        return "error"
-    return "unknown"
 
 
 def _aware(dt: datetime) -> datetime:

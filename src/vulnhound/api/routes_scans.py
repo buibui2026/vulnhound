@@ -8,6 +8,7 @@ from vulnhound.contracts.protocols import Store
 from vulnhound.contracts.results import Finding
 from vulnhound.contracts.service_io import (
     ApprovalView,
+    RetestRequest,
     ScanRef,
     ScanSnapshot,
     StartScanRequest,
@@ -62,9 +63,17 @@ async def retry(scan_id: str, request: Request) -> ScanSnapshot:
     return await request.app.state.scan_service.retry(scan_id)
 
 
+@router.delete("/{scan_id}", status_code=204)
+async def delete_scan(scan_id: str, request: Request) -> None:
+    """删除终态扫描（级联 findings/evidence/trace/events）；非终态 409。"""
+    await request.app.state.scan_service.delete_scan(scan_id)
+
+
 @router.post("/{scan_id}/retest", status_code=202, response_model=ScanRef)
-async def retest(scan_id: str, request: Request) -> ScanRef:
-    return await request.app.state.scan_service.retest(scan_id)
+async def retest(scan_id: str, request: Request,
+                 body: RetestRequest | None = None) -> ScanRef:
+    """定向复测：body 可带 finding_ids/entry_ids/check_ids；空=全量重跑。"""
+    return await request.app.state.scan_service.retest(scan_id, body)
 
 
 @router.get("/{scan_id}/report")

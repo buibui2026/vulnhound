@@ -36,6 +36,26 @@ def _origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+
+_SENSITIVE_KEYS = ("password", "passwd", "token", "secret", "api_key", "apikey")
+
+
+def _redact_secrets(body: str | None) -> str | None:
+    """trace 落库前脱敏：凭据类字段值替换为 ***（凭据绝不入库不变量）。"""
+    if not body:
+        return body
+    from urllib.parse import parse_qsl, urlencode
+
+    try:
+        pairs = parse_qsl(body, keep_blank_values=True)
+    except ValueError:
+        return body[:64]  # 非 urlencoded：只留摘要
+    if not pairs:
+        return body
+    return urlencode([(k, "***" if any(sk in k.lower() for sk in _SENSITIVE_KEYS)
+                       else v) for k, v in pairs])
+
+
 class AuthGuard:
     """实现 GateKeeper 协议。store 只经协议方法访问（依赖倒置）。
 
@@ -122,7 +142,7 @@ class AuthGuard:
         trace_id = await self._store.append_http_trace(HttpTraceRow(
             id="", scan_id=req.scan_id, method=req.method, url=req.url,
             status=None, latency_ms=None, initiator=req.initiator,
-            finding_id=None, ts=datetime.now(UTC),
+            body=_redact_secrets(req.body), finding_id=None, ts=datetime.now(UTC),
         ))
         try:
             self._http.cookies.clear()  # jar 隔离：本轮出站不带历史 Set-Cookie（见类 docstring）

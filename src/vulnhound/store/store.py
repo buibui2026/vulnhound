@@ -60,6 +60,15 @@ def _parse_record(row: aiosqlite.Row) -> AuthorizationRecord:
     )
 
 
+def _http_trace_row(r: aiosqlite.Row) -> HttpTraceRow:
+    return HttpTraceRow(
+        id=r["id"], scan_id=r["scan_id"], method=r["method"], url=r["url"],
+        status=r["status"], latency_ms=r["latency_ms"], initiator=r["initiator"],
+        body=r["body"] if "body" in r.keys() else None,
+        finding_id=r["finding_id"], ts=_dt(r["ts"]),
+    )
+
+
 def _scan_row(row: aiosqlite.Row) -> ScanRow:
     return ScanRow(
         id=row["id"],
@@ -70,6 +79,7 @@ def _scan_row(row: aiosqlite.Row) -> ScanRow:
         updated_at=row["updated_at"],
         error_ctx=row["error_ctx"],
         requested_checks=json.loads(row["requested_checks_json"] or "[]"),
+        agent_gate=bool(row["agent_gate"]) if "agent_gate" in row.keys() else False,
     )
 
 
@@ -124,7 +134,8 @@ class SqliteStore:
         return self._db
 
     # —— scans ——
-    async def create_scan(self, target_id: str, requested_checks: list[str]) -> ScanRow:
+    async def create_scan(self, target_id: str, requested_checks: list[str],
+                          *, agent_gate: bool = False) -> ScanRow:
         scan_id = _new_id()
         ts = _now()
         async with self._write_lock:
@@ -134,13 +145,13 @@ class SqliteStore:
             )
             await self.db.execute(
                 "INSERT INTO scans(id, target_id, state, phase, requested_checks_json,"
-                " created_at, updated_at) VALUES(?,?,?,?,?,?,?)",
+                " created_at, updated_at, agent_gate) VALUES(?,?,?,?,?,?,?,?)",
                 (scan_id, target_id, ScanState.CREATED.value, None,
-                 json.dumps(requested_checks), ts, ts),
+                 json.dumps(requested_checks), ts, ts, int(agent_gate)),
             )
         return ScanRow(id=scan_id, target_id=target_id, state=ScanState.CREATED,
                        phase=None, created_at=_dt(ts), updated_at=_dt(ts),
-                       requested_checks=requested_checks)
+                       requested_checks=requested_checks, agent_gate=agent_gate)
 
     async def transition_scan(
         self,
@@ -236,6 +247,37 @@ class SqliteStore:
             update={"state": target, "updated_at": _dt(ts), "error_ctx": error_ctx}
         )
 
+    async def latest_panel_probes(self, limit: int = 200) -> list[HttpTraceRow]:
+        """最近的 panel:probe 连通性留痕（时间倒序）；targets 派生连接态用。"""
+        rows = await self.db.execute_fetchall(
+            "SELECT id, scan_id, method, url, status, latency_ms, initiator,"
+            " finding_id, ts FROM http_trace WHERE initiator='panel:probe'"
+            " ORDER BY ts DESC LIMIT ?", (limit,))
+        return [HttpTraceRow(
+            id=r["id"], scan_id=r["scan_id"], method=r["method"], url=r["url"],
+            status=r["status"], latency_ms=r["latency_ms"],
+            initiator=r["initiator"], finding_id=r["finding_id"], ts=_dt(r["ts"]),
+        ) for r in rows]
+
+    async def delete_scan(self, scan_id: str) -> None:
+        """删除扫描及其全部衍生物（级联）：事件/HTTP trace/findings/
+        evidence/agent trace/agent events。行不存在静默（幂等）。"""
+        async with self._write_lock:
+            await self.db.execute("DELETE FROM scan_events WHERE scan_id=?",
+                                  (scan_id,))
+            await self.db.execute("DELETE FROM http_trace WHERE scan_id=?",
+                                  (scan_id,))
+            await self.db.execute(
+                "DELETE FROM evidence WHERE finding_id LIKE ?", (scan_id + ":%",))
+            await self.db.execute("DELETE FROM findings WHERE scan_id=?",
+                                  (scan_id,))
+            await self.db.execute("DELETE FROM agent_traces WHERE scan_id=?",
+                                  (scan_id,))
+            await self.db.execute("DELETE FROM agent_events WHERE scan_id=?",
+                                  (scan_id,))
+            await self.db.execute("DELETE FROM scans WHERE id=?", (scan_id,))
+            await self.db.commit()
+
     async def list_scans(self, states: list[ScanState] | None = None) -> list[ScanRow]:
         if states:
             marks = ",".join("?" * len(states))
@@ -315,9 +357,9 @@ class SqliteStore:
         async with self._write_lock:
             await self.db.execute(
                 "INSERT INTO http_trace(id, scan_id, method, url, status, latency_ms,"
-                " initiator, finding_id, ts) VALUES(?,?,?,?,?,?,?,?,?)",
+                " initiator, body, finding_id, ts) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (trace_id, row.scan_id, row.method, row.url, row.status,
-                 row.latency_ms, row.initiator, row.finding_id,
+                 row.latency_ms, row.initiator, row.body, row.finding_id,
                  row.ts.isoformat() if row.ts else _now()),
             )
         return trace_id
@@ -399,14 +441,7 @@ class SqliteStore:
             traces = await self.db.execute_fetchall(
                 "SELECT * FROM http_trace WHERE scan_id=? ORDER BY ts, id", (scan_id,)
             )
-        http_traces = [
-            HttpTraceRow(
-                id=r["id"], scan_id=r["scan_id"], method=r["method"], url=r["url"],
-                status=r["status"], latency_ms=r["latency_ms"], initiator=r["initiator"],
-                finding_id=r["finding_id"], ts=r["ts"],
-            )
-            for r in traces
-        ]
+        http_traces = [_http_trace_row(r) for r in traces]
         agent_traces = [
             AgentTraceRow(
                 id=r["id"], scan_id=r["scan_id"], role=r["role"],
@@ -426,9 +461,11 @@ class SqliteStore:
     async def save_evidence(self, finding_id: str, ev: Evidence) -> str:
         ev_id = ev.id or _new_id()
         async with self._write_lock:
+            # INSERT OR REPLACE：复测重跑 detect/verify 时同 id 证据行幂等覆盖
             await self.db.execute(
-                "INSERT INTO evidence(id, finding_id, request_snippet, response_snippet,"
-                " poc_steps_json, http_trace_ids_json) VALUES(?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO evidence(id, finding_id, request_snippet,"
+                " response_snippet, poc_steps_json, http_trace_ids_json)"
+                " VALUES(?,?,?,?,?,?)",
                 (ev_id, finding_id, ev.request_snippet, ev.response_snippet,
                  json.dumps(ev.poc_steps), json.dumps(ev.http_trace_ids)),
             )
