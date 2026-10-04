@@ -15,11 +15,22 @@ class StartScanRequest(BaseModel):
     checks: list[str] | None = None  # 限定检测项；None=授权清单全量
     ci: bool = False  # CI 模式：未授权直接拒
     max_concurrency: int = 3
+    agent_gate: bool = False  # True=引擎扫描完自动暂停，人工点按钮再跑 Agent 阶段
+
+
+class RetestRequest(BaseModel):
+    """定向复测：三类 id 至少给一类；都空 = 全量复测（重跑全部入口）。
+
+    finding_ids 优先——由 finding 反查 entry/check，语义是"对这些发现做二次确认"。
+    """
+
+    finding_ids: list[str] = []
+    entry_ids: list[str] = []
+    check_ids: list[str] = []
 
 
 class ScanRef(BaseModel):
     """start_scan/retest 的立即返回（HTTP 202）。"""
-
     scan_id: str
     state: ScanState
 
@@ -33,6 +44,8 @@ class ScanSnapshot(BaseModel):
     phase: ScanPhase | None
     findings_summary: dict[str, int]  # status → count
     progress: dict[str, int]  # entries_tested / requests_sent / …
+    created_at: str | None = None  # ISO 时间（列表页时间列；历史行可缺省）
+    updated_at: str | None = None  # 最后状态迁移时间（终态即结束时间；算运行时长用）
 
 
 class TraceView(BaseModel):

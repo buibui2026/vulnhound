@@ -28,6 +28,9 @@ class ScanContext:
         self.candidates: dict[str, list] = {}
         self.sessions: dict[str, SessionInfo] = {}
         self.recon_outputs: dict[str, object] = {}
+        # —— 定向复测过滤（None=全量；进程内有效，RETEST 前由装配层设置）——
+        self.retest_entries: set[str] | None = None
+        self.retest_checks: set[str] | None = None
 
     @property
     def root(self) -> str:

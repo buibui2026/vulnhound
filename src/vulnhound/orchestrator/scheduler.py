@@ -189,6 +189,15 @@ class TargetScheduler:
             row = await self._store.transition_scan(
                 scan_id, ScanEvent.PHASE_DONE, trigger="scheduler",
                 reason=f"{phase.value} done", phase=nxt)
+            if (row.agent_gate and nxt is ScanPhase.TRIAGE and not retest):
+                # 引擎扫描完成：门控模式下停在 Agent 阶段前，等人工发起 LLM 测试
+                await self._store.transition_scan(
+                    scan_id, ScanEvent.PAUSE, trigger="scheduler",
+                    reason="引擎扫描完成：待人工发起 LLM 测试", phase=nxt)
+                ctrl = self._controls.get(scan_id)
+                if ctrl is not None:
+                    ctrl.paused.set()
+                return
             phase = row.phase
 
     async def _fail_quietly(self, scan_id: str, error_ctx: str) -> None:

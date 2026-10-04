@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from vulnhound.contracts.authz import ApprovalRequest
 from vulnhound.contracts.errors import StoreCorrupted
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS targets(
@@ -88,7 +88,27 @@ async def migrate(db: aiosqlite.Connection, db_path: object) -> None:
     if version < 3:
         await db.executescript(SCHEMA_V3)
         version = 3
+    if version < 4:
+        await _migrate_v4(db)
+        version = 4
+    if version < 5:
+        await _migrate_v5(db)
+        version = 5
     await db.execute(f"PRAGMA user_version={version}")
+
+
+async def _migrate_v5(db: aiosqlite.Connection) -> None:
+    """v5：http_trace 增加 body（POST payload 显示/审计）。幂等。"""
+    cols = [r[1] for r in await db.execute_fetchall("PRAGMA table_info(http_trace)")]
+    if "body" not in cols:
+        await db.execute("ALTER TABLE http_trace ADD COLUMN body TEXT")
+
+
+async def _migrate_v4(db: aiosqlite.Connection) -> None:
+    """v4：scans 增加 agent_gate（引擎扫完自动暂停等人工发起 LLM 测试）。幂等。"""
+    cols = [r[1] for r in await db.execute_fetchall("PRAGMA table_info(scans)")]
+    if "agent_gate" not in cols:
+        await db.execute("ALTER TABLE scans ADD COLUMN agent_gate INTEGER NOT NULL DEFAULT 0")
 
 
 async def _migrate_v2(db: aiosqlite.Connection) -> None:

@@ -43,7 +43,9 @@ class ScanRunner:
         return first
 
     async def _submit_one(self, target: str, req: StartScanRequest) -> ScanRow:
-        row = await self._store.create_scan(target, requested_checks=req.checks or [])
+        row = await self._store.create_scan(
+            target, requested_checks=req.checks or [],
+            agent_gate=req.agent_gate)
         decision = await self._keeper.check(OutboundRequest(
             url=target_root(target), method="GET", initiator="probe", scan_id=row.id,
         ), ci=req.ci or None)
@@ -98,8 +100,14 @@ class ScanRunner:
         self.scheduler.submit(scan_id)  # 断点 = failed 时保留的 phase
         return row
 
-    async def retest(self, scan_id: str) -> ScanRow:
+    async def retest(self, scan_id: str, *,
+                     entry_ids: list[str] | None = None,
+                     check_ids: list[str] | None = None) -> ScanRow:
         row = await self._store.transition_scan(
             scan_id, ScanEvent.RETEST, trigger="api", phase=ScanPhase.RECON)
-        self.scheduler.submit(scan_id, retest=True)  # 复测重跑全 pipeline
+        # 定向复测过滤：None=全量重跑；DETECT 按此收敛入口/检测项范围
+        executor = getattr(self.scheduler, "_executor", None)
+        if executor is not None and (entry_ids or check_ids):
+            executor.set_retest_filter(scan_id, entry_ids, check_ids)
+        self.scheduler.submit(scan_id, retest=True)  # 复测重跑 pipeline（可过滤）
         return row

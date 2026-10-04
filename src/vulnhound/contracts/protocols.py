@@ -105,7 +105,8 @@ class Store(Protocol):
     """存储接缝：所有模块 ↔ store。实现可换（SQLite→PG）只要契约测试绿。"""
 
     # —— 扫描 ——
-    async def create_scan(self, target_id: str, requested_checks: list[str]) -> ScanRow: ...
+    async def create_scan(self, target_id: str, requested_checks: list[str],
+                          *, agent_gate: bool = False) -> ScanRow: ...
 
     async def transition_scan(
         self,

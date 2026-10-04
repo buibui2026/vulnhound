@@ -19,6 +19,7 @@ class ScanRow(BaseModel):
     updated_at: datetime
     error_ctx: str | None = None  # failed 时保留上下文
     requested_checks: list[str] = []  # 创建时请求的检测项（报告附录透明性用）
+    agent_gate: bool = False  # True=引擎扫完(VERIFY)自动暂停，等人工发起 LLM 测试
 
 
 class ScanEventRow(BaseModel):
@@ -43,6 +44,7 @@ class HttpTraceRow(BaseModel):
     status: int | None
     latency_ms: float | None
     initiator: str
+    body: str | None = None  # 请求体（POST payload 等；GET 的 payload 在 URL 里）
     finding_id: str | None
     ts: datetime
     # 请求/响应摘要落 evidence 语义由 store 内部处理
