@@ -251,15 +251,19 @@ def _report_task():
 
 def _attack_task():
     from vulnhound.contracts.agent_io import AttackTask
-    from vulnhound.contracts.engine import BaselineResponse, Entry
-    from vulnhound.contracts.vulndb import CheckDef
+    from vulnhound.contracts.engine import BaselineResponse
+
+    from vulnhound.contracts.results import Finding
 
     return AttackTask(
-        entry=Entry(id="s1:e1", url="http://t/?id=1", method="GET", entry_type="url"),
+        scan_id="s1",
+        finding=Finding(id="f1", scan_id="s1", check_id="sqli-error",
+                        entry_id="s1:e1", severity="high", status="verified"),
+        check_id="sqli-error",
         baseline=BaselineResponse(status=200, elapsed_ms=9.0, body_digest="ab",
                                   body_snippet=""),
-        check=CheckDef(id="sqli-error", name="SQLi", severity="high", applies_to=["query_param"],
-                       payloads=["'"], detector="d", verifier="v", remediation="r"),
+        matched_signal="SQL syntax error", trace_digest="3 请求 200/500/200",
+        entry_url="http://t/?id=1", entry_method="GET",
     )
 
 

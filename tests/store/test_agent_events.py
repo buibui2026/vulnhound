@@ -76,7 +76,7 @@ async def test_v2_db_upgrades_to_agent_events(tmp_path):
 
     async with SqliteStore(db) as s:
         version = (await s.db.execute_fetchall("PRAGMA user_version"))[0][0]
-        assert version == 3
+        assert version >= 3  # v2 库向前迁移（当前 schema v4：含 agent_gate 列）
         await s.append_agent_event(row.id, "report", 1, "done",
                                    {"total_turns": 2, "total_tokens": 30, "total_tools": 1})
         events = await s.get_agent_events(row.id)

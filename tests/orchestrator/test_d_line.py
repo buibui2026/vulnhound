@@ -152,3 +152,23 @@ async def test_phase_sequence_is_table_driven(make, monkeypatch):
 
     assert calls == fake_seq  # 完全按表推进（含重复 detect）
     assert (await store.get_scan(scan_id)).state is ScanState.COMPLETED
+
+
+async def test_retest_filter_scoped_to_context(tmp_path):
+    """定向复测过滤：set_retest_filter 落到 scan 级 ScanContext；空参=全量（None）。"""
+    from vulnhound.orchestrator.pipeline import ScanPipelineExecutor
+    from vulnhound.vulndb.registry import CheckRegistry
+
+    store = SqliteStore(tmp_path / "f.db")
+    await store.__aenter__()
+    try:
+        executor = ScanPipelineExecutor(AllowGuard(), store, CheckRegistry.load())
+        executor.set_retest_filter("s1", ["e1", "e2"], ["sqli-error"])
+        ctx = executor._contexts["s1"]
+        assert ctx.retest_entries == {"e1", "e2"}
+        assert ctx.retest_checks == {"sqli-error"}
+
+        executor.set_retest_filter("s1", None, None)  # 全量复测
+        assert ctx.retest_entries is None and ctx.retest_checks is None
+    finally:
+        await store.__aexit__(None, None, None)

@@ -227,7 +227,8 @@ async def test_triage_real_llm_writes_verdict_reason_and_traces(make):
         severity="high", status="verified"))
     await ex.execute(task)
     rows = (await store.get_trace_timeline("s1")).agent_traces
-    assert len(rows) >= 1 and rows[0].role == "triage"
+    # Agent 段：attack 深挖在前（若接线），triage 研判在后
+    assert "triage" in [r.role for r in rows]
     f = (await store.get_findings("s1"))[0]
     assert f.status == "confirmed"
     assert f.triage_reason == "响应正文含回显 payload，与基线差异明确"

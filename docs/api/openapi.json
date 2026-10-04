@@ -486,6 +486,17 @@
       "HttpTraceRow": {
         "description": "http_trace 表行：完整取证链的锚点。",
         "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "finding_id": {
             "anyOf": [
               {
@@ -712,6 +723,37 @@
         "title": "ProbeResult",
         "type": "object"
       },
+      "RetestRequest": {
+        "description": "定向复测：三类 id 至少给一类；都空 = 全量复测（重跑全部入口）。\n\nfinding_ids 优先——由 finding 反查 entry/check，语义是\"对这些发现做二次确认\"。",
+        "properties": {
+          "check_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Check Ids",
+            "type": "array"
+          },
+          "entry_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Entry Ids",
+            "type": "array"
+          },
+          "finding_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Finding Ids",
+            "type": "array"
+          }
+        },
+        "title": "RetestRequest",
+        "type": "object"
+      },
       "RoleBudget": {
         "properties": {
           "max_tokens": {
@@ -868,6 +910,17 @@
       "ScanSnapshot": {
         "description": "进度轮询（GET /scans/{id}）的响应体。",
         "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
           "findings_summary": {
             "additionalProperties": {
               "type": "integer"
@@ -902,6 +955,17 @@
           "target": {
             "title": "Target",
             "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
@@ -974,6 +1038,11 @@
       "StartScanRequest": {
         "description": "创建扫描：checks=None 表示授权清单全量；ci 模式未预授权直接拒。",
         "properties": {
+          "agent_gate": {
+            "default": false,
+            "title": "Agent Gate",
+            "type": "boolean"
+          },
           "checks": {
             "anyOf": [
               {
@@ -1013,7 +1082,7 @@
         "type": "object"
       },
       "TargetView": {
-        "description": "GET /targets 条目：连接状态来自该目标最近一次扫描的结局。",
+        "description": "GET /targets 条目：连接只认显式探测；扫描态来自最近一次扫描结局。",
         "properties": {
           "auth_status": {
             "title": "Auth Status",
@@ -1034,6 +1103,11 @@
               }
             ],
             "title": "Expires At"
+          },
+          "scan_status": {
+            "default": "none",
+            "title": "Scan Status",
+            "type": "string"
           },
           "url": {
             "title": "Url",
@@ -1681,6 +1755,40 @@
       }
     },
     "/scans/{scan_id}": {
+      "delete": {
+        "description": "删除终态扫描（级联 findings/evidence/trace/events）；非终态 409。",
+        "operationId": "delete_scan_scans__scan_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Scan",
+        "tags": [
+          "scans"
+        ]
+      },
       "get": {
         "operationId": "get_scan_scans__scan_id__get",
         "parameters": [
@@ -2143,6 +2251,7 @@
     },
     "/scans/{scan_id}/retest": {
       "post": {
+        "description": "定向复测：body 可带 finding_ids/entry_ids/check_ids；空=全量重跑。",
         "operationId": "retest_scans__scan_id__retest_post",
         "parameters": [
           {
@@ -2155,6 +2264,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RetestRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
