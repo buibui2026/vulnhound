@@ -3,8 +3,8 @@
  * 扫描报告页：md/html 切换 + ReportViewer 渲染 + 任务执行记录（scan_events + findings + trace）。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { api } from '../api/client'
+import { useRoute, useRouter } from 'vue-router'
+import { api, apiScans, ApiError } from '../api/client'
 import ReportViewer from '../components/ReportViewer.vue'
 
 type ReportFormat = 'md' | 'html'
@@ -35,6 +35,41 @@ const error = ref('')
 // 任务执行记录
 const traceView = ref<TraceView | null>(null)
 const findings = ref<FindingRow[]>([])
+
+// —— 定向复测：勾选要二次确认的 findings → POST /scans/{id}/retest ——
+const router = useRouter()
+const retestChecked = ref<Set<string>>(new Set())
+const retesting = ref(false)
+const retestError = ref('')
+/** 待确认态默认勾选；confirmed/false_positive 默认不勾（已定性） */
+const PENDING = ['candidate', 'verified', 'needs_review']
+
+watch(findings, (list) => {
+  retestChecked.value = new Set(
+    list.filter((f) => PENDING.includes(f.status)).map((f) => f.id),
+  )
+}, { immediate: true })
+
+function toggleRetest(id: string) {
+  const next = new Set(retestChecked.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  retestChecked.value = next
+}
+
+async function startRetest() {
+  if (retestChecked.value.size === 0 || retesting.value) return
+  retesting.value = true
+  retestError.value = ''
+  try {
+    await apiScans.retest(scanId.value, { finding_ids: [...retestChecked.value] })
+    await router.push(`/scans/${scanId.value}`)
+  } catch (e) {
+    retestError.value = e instanceof ApiError ? e.message : '复测提交失败'
+  } finally {
+    retesting.value = false
+  }
+}
 
 async function load(): Promise<void> {
   if (!scanId.value) return
@@ -176,6 +211,44 @@ onMounted(() => { void load(); void loadTrace(); void loadFindings() })
     <div v-if="error" class="rep-error" role="alert">{{ error }}</div>
     <ReportViewer v-else :format="format" :content="content" :loading="loading" />
 
+    <!-- 定向复测：一次全面扫 → 勾选待确认项 → 二次扫描只测勾选范围 -->
+    <div v-if="findings.length" class="card retest-card" data-section="retest">
+      <h3>定向复测（勾选 {{ retestChecked.size }}/{{ findings.length }}）</h3>
+      <div class="hint">
+        二次扫描只重跑勾选发现对应的入口 × 检测项（含 LLM 深挖），未勾选的不发包——
+        用于对候选/待复核项做确认。
+      </div>
+      <table class="tbl">
+        <thead>
+          <tr><th style="width:50px">复测</th><th>Finding</th><th>检测项</th><th>状态</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="f in findings" :key="f.id" :data-retest-row="f.id">
+            <td>
+              <input
+                type="checkbox"
+                :checked="retestChecked.has(f.id)"
+                :data-retest-check="f.id"
+                @change="toggleRetest(f.id)"
+              />
+            </td>
+            <td class="mono" style="font-size:11px">{{ f.id }}</td>
+            <td class="mono">{{ f.check_id }}</td>
+            <td><span class="badge" :class="f.status === 'confirmed' ? 'bg-green' : f.status === 'false_positive' ? 'bg-gray' : 'bg-amber'">{{ f.status }}</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-if="retestError" class="form-error">{{ retestError }}</div>
+      <div style="margin-top:12px">
+        <button
+          class="btn btn-primary"
+          :disabled="retestChecked.size === 0 || retesting"
+          data-action="start-retest"
+          @click="startRetest"
+        >{{ retesting ? '提交中…' : `发起复测确认（${retestChecked.size} 项）` }}</button>
+      </div>
+    </div>
+
     <!-- 任务执行记录 -->
     <div v-if="taskRecords.length" class="card task-log" data-section="task-log">
       <h3>任务执行记录（{{ taskRecords.length }} 条）</h3>
@@ -212,6 +285,7 @@ onMounted(() => { void load(); void loadTrace(); void loadFindings() })
 .rep-error { background: var(--red-50); color: var(--red-600); border: 1px solid var(--red-100); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); }
 
 .task-log { margin-top: var(--sp-6); }
+.retest-card { margin-top: var(--sp-6); }
 .task-log .ts { color: var(--text-3); font-size: 11px; white-space: nowrap; }
 .task-log .result { color: var(--text-2); font-size: 12px; }
 .task-log .mono { font-size: 11px; word-break: break-all; }

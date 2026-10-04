@@ -46,7 +46,7 @@ const NAV: NavGroup[] = [
   },
   {
     title: '输出',
-    items: [{ label: '报告', to: '/report/latest', icon: 'doc', match: (p) => p.endsWith('/report') || p === '/report/latest' }],
+    items: [{ label: '报告', to: '/reports', icon: 'doc', match: (p) => p.endsWith('/report') || p.startsWith('/reports') || p === '/report/latest' }],
   },
 ]
 

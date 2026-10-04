@@ -32,7 +32,8 @@ export const routes: RouteRecordRaw[] = [
   // Agent 执行流详情（从扫描时间线下钻）
   { path: '/scans/:id/agent-flow', name: 'agent-flow', component: () => import('./pages/AgentFlow.vue'), meta: { title: 'Agent 执行流' } },
 
-  // 报告直达：最新完成扫描
+  // 报告中心（侧栏入口）+ 报告直达：最新完成扫描
+  { path: '/reports', name: 'reports', component: () => import('./views/ReportCenter.vue'), meta: { title: '报告' } },
   { path: '/report/latest', name: 'report-latest', component: () => import('./views/ReportLatest.vue') },
 
   // 兜底：未知名径回扫描列表

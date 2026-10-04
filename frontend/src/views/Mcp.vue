@@ -10,7 +10,8 @@ interface ToolView {
   source: string; enabled: boolean
 }
 interface McpEntry {
-  name: string; command: string; tools: string[]; connected: boolean
+  name: string; command: string | string[]; tool_names: string[]
+  status: 'available' | 'failed' | 'unavailable'; trusted: boolean
 }
 
 const tools = ref<ToolView[]>([])
@@ -30,8 +31,8 @@ async function load(): Promise<void> {
       api.get<ToolView[]>('/tools'),
       api.get<McpEntry[]>('/mcps'),
     ])
-    tools.value = t
-    mcps.value = m
+    tools.value = Array.isArray(t) ? t : []
+    mcps.value = Array.isArray(m) ? m : []
   } finally { loading.value = false }
 }
 
@@ -142,10 +143,12 @@ onMounted(load)
         <tbody>
           <tr v-for="m in mcps" :key="m.name">
             <td class="mono">{{ m.name }}</td>
-            <td class="mono" style="font-size:12px;color:var(--text-2)">{{ m.command }}</td>
-            <td class="mono" style="font-size:12px">{{ m.tools?.join(', ') }}</td>
+            <td class="mono" style="font-size:12px;color:var(--text-2)">{{ Array.isArray(m.command) ? m.command.join(' ') : m.command }}</td>
+            <td class="mono" style="font-size:12px">{{ m.tool_names?.join(', ') }}</td>
             <td>
-              <span class="badge bg-green"><span class="dot"></span>已连接</span>
+              <span class="badge" :class="m.status === 'available' ? 'bg-green' : 'bg-red'">
+                <span class="dot"></span>{{ m.status === 'available' ? '已连接' : m.status === 'failed' ? '失败' : '不可用' }}
+              </span>
             </td>
             <td>
               <button class="btn btn-danger btn-sm" @click="removeMcp(m.name)">移除</button>

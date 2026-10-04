@@ -14,6 +14,7 @@ const API_PREFIXES = [
   '/targets',
   '/auth',
   '/findings',
+  '/tools',
 ] as const
 
 export default defineConfig({

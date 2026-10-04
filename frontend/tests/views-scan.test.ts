@@ -76,6 +76,7 @@ function scanSnapshot(partial: Partial<ScanSnapshot>): ScanSnapshot {
     phase: null,
     findings_summary: {},
     progress: {},
+    created_at: undefined,
     ...partial,
   }
 }
@@ -300,7 +301,7 @@ describe('TraceTable', () => {
     expect(lines[0].find('.ini').text()).toBe('probe')
     expect(lines[0].text()).toContain('GET /')
     expect(lines[0].find('.ok').text()).toBe('200')
-    expect(lines[0].find('.lat').text()).toBe('38ms')
+    expect(lines[0].find('.lat').text()).toBe('38.0ms')
     expect(lines[1].find('.err').text()).toBe('500')
     expect(lines[2].find('.pending').text()).toBe('…') // 先留痕后发包窗口
   })
@@ -308,6 +309,39 @@ describe('TraceTable', () => {
   it('空态提示', () => {
     const w = mount(TraceTable, { props: { traces: [] } })
     expect(w.find('.trace-empty').exists()).toBe(true)
+  })
+
+  it('payload 可见性：POST body 中的注入参数以摘要 chip 显示（同 URL 多发可区分）', () => {
+    const rows: HttpTraceView[] = [
+      { id: 'p1', ts: '2026-10-01T14:44:48', method: 'POST', url: 'http://t/vulnerabilities/upload/', status: 200, latency_ms: 17.1, initiator: 'detector:sqli-blind-time',
+        body: 'MAX_FILE_SIZE=1000000&filename=1%27+AND+SLEEP%285%29--+-&Submit=Submit' },
+      { id: 'p2', ts: '2026-10-01T14:44:48', method: 'POST', url: 'http://t/vulnerabilities/upload/', status: 200, latency_ms: 18.1, initiator: 'detector:sqli-blind-time',
+        body: 'MAX_FILE_SIZE=1000000&filename=1%27+AND+BENCHMARK%285000000%29--+-&Submit=Submit' },
+      { id: 'p3', ts: '2026-10-01T14:44:48', method: 'GET', url: 'http://t/?id=1%27', status: 200, latency_ms: 9, initiator: 'detector:sqli-error' },
+    ]
+    const w = mount(TraceTable, { props: { traces: rows } })
+    const lines = w.findAll('.trace-line')
+    // 两发同 URL：payload chip 不同 → 一眼可区分
+    expect(lines[0].find('.pl').text()).toContain("filename=1' AND SLEEP(5)")
+    expect(lines[1].find('.pl').text()).toContain("filename=1' AND BENCHMARK")
+    // GET 的 payload 在 URL 里，无 body → 不出 chip
+    expect(lines[2].find('.pl').exists()).toBe(false)
+  })
+
+  it('长扫描截断：>100 条只渲染最近 100 条 + 省略提示；点「显示全部」放开', async () => {
+    const many: HttpTraceView[] = Array.from({ length: 230 }, (_, i) => ({
+      id: `t${i}`, ts: '2026-10-01T14:02:31', method: 'GET', url: `/p${i}`, status: 200, latency_ms: 10, initiator: 'crawler',
+    }))
+    const w = mount(TraceTable, { props: { traces: many } })
+    expect(w.findAll('.trace-line')).toHaveLength(100)
+    expect(w.find('.trace-more').text()).toContain('已省略较早的 130 条')
+    // 截断的是头部：首行是 t130
+    expect(w.find('.trace-line').text()).toContain('/p130')
+    expect(w.find('.trace-line').text()).not.toContain('/p0')
+
+    await w.find('.trace-more button').trigger('click')
+    expect(w.findAll('.trace-line')).toHaveLength(230)
+    expect(w.find('.trace-more').exists()).toBe(false)
   })
 })
 
@@ -339,24 +373,34 @@ describe('Scans 列表页', () => {
     const running = wrapper.find('[data-scan="run1"]')
     expect(running.find('.badge').text()).toContain('running')
     expect(running.find('.badge .dot.pulse').exists()).toBe(true)
-    expect(running.findAll('td')[2].text()).toBe('detect（4/7）')
-    expect(running.findAll('td')[3].text()).toBe('37')
+    // 列序：扫描 ID · 目标 · 状态 · 阶段 · 出站请求 · 时间 · 操作
+    expect(running.find('td.scan-id').text()).toBe('run1')
+    expect(running.findAll('td')[3].text()).toBe('detect（4/7）')
+    expect(running.findAll('td')[4].text()).toBe('37')
 
     const waiting = wrapper.find('[data-scan="wait1"]')
     expect(waiting.find('.badge.bg-amber').text()).toContain('awaiting_approval')
-    expect(waiting.findAll('td')[2].text()).toBe('—')
+    expect(waiting.findAll('td')[3].text()).toBe('—')
 
     const rejected = wrapper.find('[data-scan="rej1"]')
     expect(rejected.find('.badge.bg-red').text()).toContain('rejected')
   })
 
-  it('操作列按状态条件渲染：详情恒有 · awaiting 显示去审批 · completed 显示报告', async () => {
+  it('操作列分列并排：详情恒有 · awaiting 显示去审批 · completed 显示报告 · 终态才有删除', async () => {
     const { wrapper } = await mountScans()
-    expect(wrapper.findAll('tbody .ops a').filter((a) => a.text() === '详情')).toHaveLength(4)
+    // 详情独立列：4 行都有
+    expect(wrapper.findAll('tbody td.act a').filter((a) => a.text() === '详情')).toHaveLength(4)
     expect(wrapper.find('[data-scan="wait1"]').find('.btn-primary').text()).toBe('去审批')
     expect(wrapper.find('[data-scan="done1"]').text()).toContain('报告')
     expect(wrapper.find('[data-scan="run1"]').find('.btn-primary').exists()).toBe(false)
     expect(wrapper.find('[data-scan="rej1"]').text()).not.toContain('报告')
+    // 删除独立列：终态（done1/rej1）有，活跃态（run1/wait1）无
+    expect(wrapper.find('[data-scan="done1"] [data-del]')).toBeTruthy()
+    expect(wrapper.find('[data-scan="rej1"] [data-del]')).toBeTruthy()
+    expect(wrapper.find('[data-scan="run1"] [data-del]').exists()).toBe(false)
+    expect(wrapper.find('[data-scan="wait1"] [data-del]').exists()).toBe(false)
+    // 三个动作列各自独立成 td（不叠放）
+    expect(wrapper.find('[data-scan="done1"]').findAll('td.act')).toHaveLength(3)
   })
 
   it('GET /scans 每 5s 轮询一次', async () => {
@@ -370,9 +414,40 @@ describe('Scans 列表页', () => {
     wrapper.unmount() // 卸载清 interval：防恢复真实计时器后 fetch 泄漏
   })
 
+  it('时间列渲染 created_at（MM-dd HH:mm:ss）；终态行有删除按钮且走 DELETE', async () => {
+    const scans: ScanSnapshot[] = [
+      scanSnapshot({ scan_id: 'done1', state: 'completed', created_at: '2026-10-01T16:55:13+00:00' }),
+      scanSnapshot({ scan_id: 'run1', state: 'running', phase: 'detect' }),
+    ]
+    const { fn } = stubFetch({
+      '/scans': scans,
+      '/scans/done1': () => jsonResponse({ status: 'deleted' }),
+    })
+    vi.stubGlobal('confirm', () => true)
+    const router = createAppRouter()
+    router.push('/scans')
+    await router.isReady()
+    const wrapper = mount(Scans, { global: { plugins: [router] } })
+    await flushPromises()
+
+    // 时间列：UTC 16:55:13 → 本地时区换算后格式 MM-dd HH:mm:ss
+    const tsCell = wrapper.find('[data-scan="done1"] td.ts').text()
+    expect(tsCell).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    expect(wrapper.find('[data-scan="run1"] td.ts').text()).toBe('—') // 历史行无时间
+
+    // 删除按钮：终态有、运行态无
+    expect(wrapper.find('[data-del="done1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-del="run1"]').exists()).toBe(false)
+
+    await wrapper.find('[data-del="done1"]').trigger('click')
+    await flushPromises()
+    const delCall = fn.mock.calls.find((c) => c[0] === '/scans/done1')
+    expect(delCall?.[1].method).toBe('DELETE')
+  })
+
   it('空列表显示引导空态', async () => {
     const { wrapper } = await mountScans([])
-    expect(wrapper.find('tbody .empty').text()).toContain('发起扫描')
+    expect(wrapper.find('tbody .empty').text()).toContain('目标与授权')
   })
 })
 
@@ -414,7 +489,7 @@ describe('ScanDetail 组合页', () => {
     return { wrapper, fetchMock: fn }
   }
 
-  it('组合渲染：头部徽章 + PhaseBar + Timeline + FindingsTable + TraceTable', async () => {
+  it('组合渲染：头部徽章 + PhaseBar + TraceTable(上) + FindingsTable(下)，时间线已移除', async () => {
     const { wrapper } = await mountDetail()
     expect(wrapper.find('[data-page="scan-detail"]').exists()).toBe(true)
 
@@ -426,14 +501,20 @@ describe('ScanDetail 组合页', () => {
     // SSE 连接的是当前扫描
     expect(FakeEventSource.instances[0].url).toBe('/scans/wait1/events')
 
-    // 四个子组件
+    // 三个子组件；执行时间线已删除
     expect(wrapper.findComponent(PhaseBar).exists()).toBe(true)
     expect(wrapper.find('.phasebar .p[data-seg="pending"]').exists()).toBe(true)
-    expect(wrapper.findComponent(Timeline).exists()).toBe(true)
-    expect(wrapper.find('.tl-ev').text()).toContain('awaiting_approval')
+    expect(wrapper.findComponent(Timeline).exists()).toBe(false)
     expect(wrapper.findComponent(FindingsTable).exists()).toBe(true)
     expect(wrapper.findComponent(TraceTable).exists()).toBe(true)
     expect(wrapper.find('.trace-line').text()).toContain('panel:probe')
+
+    // 布局顺序：HTTP Trace 卡在 Findings 卡上方
+    const cards = [...wrapper.findAll('main .card, section .card')].map(c => c.find('h3')?.text() ?? '')
+    const traceIdx = cards.findIndex(t => t.includes('HTTP Trace'))
+    const findingsIdx = cards.findIndex(t => t.includes('Findings'))
+    expect(traceIdx).toBeGreaterThanOrEqual(0)
+    expect(findingsIdx).toBeGreaterThan(traceIdx)
   })
 
   it('findings 列表端点 404：降级显示 summary 徽章 + 空表', async () => {
@@ -493,7 +574,7 @@ describe('ScanDetail 组合页', () => {
     expect(wrapper.find('.detail-head').text()).toContain('23 reqs')
     const segs = wrapper.findAll('.phasebar .p').map((p) => p.attributes('data-seg'))
     expect(segs).toEqual(['done', 'done', 'done', 'now', 'pending', 'pending', 'pending'])
-    expect(wrapper.find('.tl-ev').text()).toContain('detect') // SSE 增量进入时间线
+    expect(wrapper.find('[data-page="scan-detail"] .tl-ev').exists()).toBe(false) // 时间线已移除
   })
 
   it('SSE done → 终帧对齐 + 主动关流', async () => {
@@ -514,5 +595,55 @@ describe('ScanDetail 组合页', () => {
     expect(es.closed).toBe(true) // snapshot 即终态 → 主动关流
     expect(wrapper.find('.detail-head .badge.bg-green').text()).toContain('completed')
     expect(wrapper.find('[data-finding="f-1"]').exists()).toBe(true) // findings 列表就绪即渲染
+
+    // 打开时即终态 → 不自动跳 Agent Runtime（历史扫描详情可正常查看）
+    await new Promise((r) => setTimeout(r, 950))
+    expect(router.currentRoute.value.path).toBe('/scans/fin1')
+  })
+
+  it('门控暂停（引擎扫完）→ 显示 LLM 测试按钮 → resume 后跳 Agent Runtime', async () => {
+    stubFetch({
+      '/scans/gate1': scanSnapshot({ scan_id: 'gate1', state: 'paused', phase: 'triage', findings_summary: { verified: 2 } }),
+      '/scans/gate1/trace': { scan_id: 'gate1', events: [], http_traces: [], agent_traces: [] },
+      '/scans/gate1/findings': () => jsonResponse({ detail: 'not found' }, 404),
+      '/scans/gate1/resume': () => jsonResponse({ scan_id: 'gate1', state: 'running' }),
+    })
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const router = createAppRouter()
+    router.push('/scans/gate1')
+    await router.isReady()
+    const wrapper = mount(ScanDetail, { global: { plugins: [router] } })
+    await flushPromises()
+
+    const gate = wrapper.find('[data-section="agent-gate"]')
+    expect(gate.exists()).toBe(true)
+    expect(gate.text()).toContain('引擎扫描完成')
+    const btn = gate.find('[data-action="llm-test"]')
+    expect(btn.text()).toContain('通过 LLM 进行测试')
+
+    await btn.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/runtime?scan=gate1'), { timeout: 3000 })
+  })
+
+  it('running → completed（页面观察期间完成）→ 自动跳 Agent Runtime', async () => {
+    stubFetch({
+      '/scans/jmp1': scanSnapshot({ scan_id: 'jmp1', state: 'running', phase: 'triage' }),
+      '/scans/jmp1/trace': { scan_id: 'jmp1', events: [], http_traces: [], agent_traces: [] },
+      '/scans/jmp1/findings': () => jsonResponse({ detail: 'not found' }, 404),
+    })
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const router = createAppRouter()
+    router.push('/scans/jmp1')
+    await router.isReady()
+    mount(ScanDetail, { global: { plugins: [router] } })
+    await flushPromises()
+
+    const es = FakeEventSource.instances[0]
+    es.emit('snapshot', scanSnapshot({ scan_id: 'jmp1', state: 'running', phase: 'triage' }))
+    es.emit('update', scanSnapshot({ scan_id: 'jmp1', state: 'completed', phase: 'report' }))
+    await flushPromises()
+
+    // 终帧落库的短暂等待后跳转执行流页
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/runtime?scan=jmp1'), { timeout: 3000 })
   })
 })

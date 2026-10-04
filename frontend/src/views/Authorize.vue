@@ -84,7 +84,7 @@ async function save() {
       approved_by: 'panel:local',
       notes: null,
     })
-    await router.push('/scans/new')
+    await router.push('/targets')
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
   } finally {

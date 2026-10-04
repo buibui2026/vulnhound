@@ -26,9 +26,9 @@ const CHECKS = [
 ]
 
 const TARGETS = [
-  { url: 'http://localhost:8080/', connection_status: 'connected', auth_status: 'authorized', expires_at: '2026-10-31T00:00:00Z' },
-  { url: 'http://192.168.1.20:9001/', connection_status: 'unknown', auth_status: 'unauthorized', expires_at: null },
-  { url: 'https://demo.example.com/', connection_status: 'error', auth_status: 'unauthorized', expires_at: null },
+  { url: 'http://localhost:8080/', connection_status: 'connected', auth_status: 'authorized', scan_status: 'completed', expires_at: '2026-10-31T00:00:00Z' },
+  { url: 'http://192.168.1.20:9001/', connection_status: 'unknown', auth_status: 'unauthorized', scan_status: 'none', expires_at: null },
+  { url: 'https://demo.example.com/', connection_status: 'error', auth_status: 'unauthorized', scan_status: 'none', expires_at: null },
 ]
 
 const AUTHZ = [
@@ -104,50 +104,77 @@ afterEach(() => {
 /* ===== Targets.vue ===== */
 
 describe('Targets 页', () => {
-  it('渲染：步骤条 + 添加表单 + 目标表（连接/授权徽章）+ 授权记录表（撤销）', async () => {
+  it('渲染：无步骤条 + 添加表单 + 单一连接徽章列 + 撤销', async () => {
     const fetchMock = stubFetch({ 'GET /targets': TARGETS, 'GET /authorizations': AUTHZ })
     vi.stubGlobal('fetch', fetchMock)
     const { wrapper } = await mountView(Targets, '/targets')
 
-    // 4 步步骤条
-    expect(wrapper.findAll('.step').map((s) => s.text())).toEqual(['1添加目标', '2测试连接', '3获得授权', '4发起扫描'])
-    expect(wrapper.find('input#vh-target-url').exists()).toBe(true)
+    // 顶部步骤条已删除；表单主按钮是「添加并配置授权」
+    expect(wrapper.find('.steps').exists()).toBe(false)
+    expect(wrapper.find('input[data-input="url"]').exists()).toBe(true)
+    expect(wrapper.find('[data-act="add-authorize"]').exists()).toBe(true)
 
-    // 目标表：3 行，徽章口径 connected→可达 / error→不可达 / unauthorized→未授权
+    // 统一目标表：3 行，连接徽章口径 可达/不可达/未检测
     const rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(4) // 3 目标 + 1 授权记录
-    expect(wrapper.find('[data-target="http://localhost:8080/"]').text()).toContain('可达')
-    expect(wrapper.find('[data-target="http://localhost:8080/"]').text()).toContain('已授权')
-    expect(wrapper.find('[data-target="https://demo.example.com/"]').text()).toContain('不可达')
-    expect(wrapper.find('[data-target="http://192.168.1.20:9001/"]').text()).toContain('未授权')
+    expect(rows).toHaveLength(3)
+    expect(wrapper.find('[data-target="http://localhost:8080/"] [data-conn="connected"]').text()).toContain('可达')
+    expect(wrapper.find('[data-target="https://demo.example.com/"] [data-conn="error"]').text()).toContain('不可达')
+    expect(wrapper.find('[data-target="http://192.168.1.20:9001/"] [data-conn="unknown"]').text()).toContain('未检测')
 
-    // 授权记录：pattern + 检测项计数 + 撤销按钮
-    const rec = wrapper.find('[data-pattern="http://localhost:8080/*"]')
-    expect(rec.exists()).toBe(true)
-    expect(rec.text()).toContain('5 项')
-    expect(rec.find('[data-act="revoke"]').exists()).toBe(true)
+    // 已授权+已连接：检测项摘要 + 发起扫描 + 撤销
+    const authed = wrapper.find('[data-target="http://localhost:8080/"]')
+    expect(authed.text()).toContain('5 项')
+    expect(authed.find('[data-act="scan"]').exists()).toBe(true)
+    expect(authed.find('.btn-danger').exists()).toBe(true)
   })
 
-  it('测试连接：POST /targets/probe 并就地展示结论', async () => {
+  it('双按钮并排：[连接][发起扫描]；未连接时发起扫描置灰、连接后解锁', async () => {
+    const ready = [
+      { url: 'http://10.0.0.5:8080/', connection_status: 'connected', auth_status: 'authorized', scan_status: 'none', expires_at: '2026-10-31T00:00:00Z' },
+      { url: 'http://10.0.0.6:8080/', connection_status: 'unknown', auth_status: 'authorized', scan_status: 'none', expires_at: '2026-10-31T00:00:00Z' },
+    ]
+    const fetchMock = stubFetch({ 'GET /targets': ready, 'GET /authorizations': [] })
+    vi.stubGlobal('fetch', fetchMock)
+    const { wrapper } = await mountView(Targets, '/targets')
+
+    const conn = wrapper.find('[data-target="http://10.0.0.5:8080/"]')
+    const ok = conn.find('[data-act="scan"]')
+    expect(ok.exists()).toBe(true)
+    expect(ok.attributes('disabled')).toBeUndefined() // 可达 → 可扫
+
+    const unconn = wrapper.find('[data-target="http://10.0.0.6:8080/"]')
+    const scanBtn = unconn.find('[data-act="scan"]')
+    expect(scanBtn.exists()).toBe(true)                          // 按钮在场（可见流程）
+    expect(scanBtn.attributes('disabled')).toBeDefined()         // 但置灰
+    expect(unconn.find('[data-act="connect"]').exists()).toBe(true) // 左侧「连接」常驻
+    expect(unconn.find('[data-conn="unknown"]').text()).toContain('未检测') // 灰，非绿
+
+    // 连接按钮在发起扫描左侧（DOM 顺序）
+    const acts = unconn.findAll('.row-actions .btn')
+    const labels = acts.map(a => a.text())
+    expect(labels.indexOf('连接')).toBeLessThan(labels.indexOf('发起扫描'))
+  })
+
+  it('行内「连接」：POST /targets/probe 后刷新列表（表单不再有测试连接按钮）', async () => {
     const fetchMock = stubFetch({
-      'GET /targets': [],
+      'GET /targets': [{ url: 'http://192.168.1.20:8080/', connection_status: 'unknown', auth_status: 'authorized', scan_status: 'none', expires_at: '2026-10-31T00:00:00Z' }],
       'GET /authorizations': [],
       'POST /targets/probe': { reachable: true, status: 200, latency_ms: 38.2, server: 'nginx/1.24' },
     })
     vi.stubGlobal('fetch', fetchMock)
     const { wrapper } = await mountView(Targets, '/targets')
 
-    await wrapper.find('input#vh-target-url').setValue('http://192.168.1.20:8080/')
-    await wrapper.find('[data-act="probe"]').trigger('click')
+    // 表单只有「添加并配置授权」，无测试连接
+    expect(wrapper.find('[data-act="probe"]').exists()).toBe(false)
+    expect(wrapper.find('[data-act="connect"]').exists()).toBe(true)
+
+    await wrapper.find('[data-act="connect"]').trigger('click')
     await flushPromises()
 
     const probeCalls = callsOf(fetchMock, 'POST', '/targets/probe')
     expect(probeCalls).toHaveLength(1)
     expect(JSON.parse((probeCalls[0][1] as RequestInit).body as string)).toEqual({ url: 'http://192.168.1.20:8080/' })
-    const msg = wrapper.find('.probe-result')
-    expect(msg.text()).toContain('可达')
-    expect(msg.text()).toContain('200')
-    expect(msg.text()).toContain('nginx')
+    expect(callsOf(fetchMock, 'GET', '/targets')).toHaveLength(2) // 探测后刷新徽章
   })
 
   it('添加并配置授权：携 URL 跳 /targets/authorize', async () => {
@@ -155,27 +182,52 @@ describe('Targets 页', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { wrapper, router } = await mountView(Targets, '/targets')
 
-    await wrapper.find('input#vh-target-url').setValue('http://192.168.1.20:9001/')
-    await wrapper.find('[data-act="add"]').trigger('click')
+    await wrapper.find('input[data-input="url"]').setValue('http://192.168.1.20:9001/')
+    await wrapper.find('[data-act="add-authorize"]').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/targets/authorize'))
     expect(router.currentRoute.value.query.url).toBe('http://192.168.1.20:9001/')
   })
 
   it('撤销授权：DELETE /authorizations/{pattern} 后刷新', async () => {
+    const encoded = encodeURIComponent('http://localhost:8080/*')
     const fetchMock = stubFetch({
       'GET /targets': TARGETS,
       'GET /authorizations': AUTHZ,
-      'DELETE /authorizations/http://localhost:8080/*': { status: 'revoked' },
+      [`DELETE /authorizations/${encoded}`]: { status: 'revoked' },
     })
     vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const { wrapper } = await mountView(Targets, '/targets')
 
-    await wrapper.find('[data-act="revoke"]').trigger('click')
+    await wrapper.find('[data-target="http://localhost:8080/"] .btn-danger').trigger('click')
     await flushPromises()
 
-    expect(callsOf(fetchMock, 'DELETE', '/authorizations/http://localhost:8080/*')).toHaveLength(1)
+    expect(callsOf(fetchMock, 'DELETE', `/authorizations/${encoded}`)).toHaveLength(1)
     // 撤销成功后重新拉取目标与授权清单
     expect(callsOf(fetchMock, 'GET', '/targets')).toHaveLength(2)
+  })
+
+  it('发起扫描：POST /scans（携带授权内检测项）→ 跳扫描详情', async () => {
+    const fetchMock = stubFetch({
+      'GET /targets': TARGETS,
+      'GET /authorizations': AUTHZ,
+      'POST /scans': { scan_id: 'b7d1e9', state: 'awaiting_approval' },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { wrapper, router } = await mountView(Targets, '/targets')
+
+    await wrapper.find('[data-target="http://localhost:8080/"] .btn-primary').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/scans/b7d1e9'))
+
+    const scanCalls = callsOf(fetchMock, 'POST', '/scans')
+    expect(scanCalls).toHaveLength(1)
+    expect(JSON.parse((scanCalls[0][1] as RequestInit).body as string)).toEqual({
+      targets: ['http://localhost:8080/'],
+      checks: ['sensitive-files', 'sqli-error', 'sqli-blind-time', 'xss-reflected', 'cmd-injection'],
+      ci: false,
+      max_concurrency: 3,
+      agent_gate: true, // 门控：引擎段完成后暂停，人工发起 LLM 测试
+    })
   })
 })
 
@@ -198,7 +250,7 @@ describe('Authorize 页', () => {
     expect(options.map((o) => o.text())).toEqual(['30 天', '7 天', '90 天'])
   })
 
-  it('保存并继续：POST /authorizations（origin+/* pattern · 显式清单 · ISO 到期）→ /scans/new', async () => {
+  it('保存并继续：POST /authorizations（origin+/* pattern · 显式清单 · ISO 到期）→ 回目标页', async () => {
     const fetchMock = stubFetch({ 'GET /checks': CHECKS, 'POST /authorizations': { status: 'created' } })
     vi.stubGlobal('fetch', fetchMock)
     const { wrapper, router } = await mountView(Authorize, '/targets/authorize?url=http://192.168.1.20:9001/')
@@ -218,7 +270,7 @@ describe('Authorize 页', () => {
     const expires = Date.parse(body.expires_at)
     expect(expires).toBeGreaterThan(Date.now() + 6 * 86_400_000)
     expect(expires).toBeLessThan(Date.now() + 8 * 86_400_000)
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/scans/new'))
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/targets'))
   })
 
   it('稍后再说：回 /targets 不发写请求', async () => {

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../api/client'
 import { useScanStream, type ScanEvent, type ScanSnapshot } from '../api/sse'
 import PhaseBar from '../components/PhaseBar.vue'
-import Timeline from '../components/Timeline.vue'
 import FindingsTable, { type FindingView } from '../components/FindingsTable.vue'
 import TraceTable, { type HttpTraceView } from '../components/TraceTable.vue'
 
@@ -68,19 +67,6 @@ async function loadFindings() {
   }
 }
 
-// —— 时间线合并：GET trace 全量 + SSE 增量，键去重 ——
-const timelineEvents = computed<ScanEvent[]>(() => {
-  const seen = new Set<string>()
-  const out: ScanEvent[] = []
-  for (const e of [...traceEvents.value, ...stream.newEvents.value]) {
-    const key = `${e.ts}|${e.from_state}|${e.to_state}|${e.trigger}|${e.phase ?? ''}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(e)
-  }
-  return out
-})
-
 // —— SSE 驱动的增量刷新：出站请求数变化 → trace 追加；findings 计数变化 → findings 表 ——
 watch(
   () => stream.progress.value['requests_sent'],
@@ -113,6 +99,42 @@ watch(stream.status, (s) => {
     pollTimer = null
   }
 })
+
+// —— 扫描完成 → 自动跳 Agent Runtime（Agent 开始研判；仅对页面上由活跃态转完成的扫描生效，
+//    直接打开历史扫描详情不跳，否则永远看不了旧报告） ——
+const router = useRouter()
+const TERMINAL = ['completed', 'failed', 'rejected', 'cancelled']
+const initialState = ref<string | null>(null)
+let jumped = false
+watch(state, (s) => {
+  if (s === null) return
+  if (initialState.value === null) {
+    initialState.value = s
+    return
+  }
+  if (s === 'completed' && !TERMINAL.includes(initialState.value) && !jumped) {
+    jumped = true
+    // 稍等终帧数据落库（trace/findings 对齐），再跳执行流
+    setTimeout(() => { void router.push(`/runtime?scan=${scanId.value}`) }, 800)
+  }
+})
+
+// —— 引擎段完成（门控暂停）→ 人工发起 LLM 逐项测试 ——
+const startingAgents = ref(false)
+const showAgentGate = computed(() => state.value === 'paused')
+
+async function startAgents(): Promise<void> {
+  if (startingAgents.value) return
+  startingAgents.value = true
+  try {
+    await api.post(`/scans/${scanId.value}/resume`)
+    await router.push(`/runtime?scan=${scanId.value}`)
+  } catch (e) {
+    alert(`启动 LLM 测试失败：${e instanceof ApiError ? e.message : e}`)
+  } finally {
+    startingAgents.value = false
+  }
+}
 
 // —— 审批卡片（state=awaiting_approval 时渲染；决策走 POST /scans/{id}/approve） ——
 interface ApprovalRequestView {
@@ -268,24 +290,16 @@ async function loadAgentEvents(): Promise<void> {
         </div>
       </div>
 
-      <!-- 执行时间线（trace 全量 ∪ SSE 增量） -->
+      <!-- ① HTTP Trace：全盘扫描（先留痕后发包，实时追加） -->
       <div class="card">
-        <h3>执行时间线（{{ timelineEvents.length }}）</h3>
-        <Timeline :events="timelineEvents" />
+        <h3>HTTP Trace（{{ traces.length }} · 实时追加）</h3>
+        <TraceTable :traces="traces" />
       </div>
 
-      <!-- 扫描完成后跳 Agent Runtime -->
-      <div v-if="state === 'completed'" class="card" style="text-align:center;padding:32px">
-        <p style="font-size:15px;margin-bottom:16px;color:var(--text-1)">扫描完成 — 查看 Agent 执行过程</p>
-        <router-link :to="`/runtime?scan=${scanId}`" class="btn btn-primary" style="display:inline-flex">
-          🧠 进入 Agent Runtime
-        </router-link>
-      </div>
-
-      <!-- Findings：列表端点就绪前显示 summary 徽章 -->
+      <!-- ② Findings：具体事项 · 严重度 · 判定（列表端点就绪前显示 summary 徽章） -->
       <div class="card">
         <h3>
-          Findings（{{ findings.length > 0 ? findings.length : findingsTotal }}）
+          Findings（{{ findings.length > 0 ? findings.length : findingsTotal }})
           <span v-for="(count, st) in findingsSummaryView" :key="st" class="badge bg-gray summary-chip">
             <span class="dot" />{{ st }} × {{ count }}
           </span>
@@ -293,15 +307,36 @@ async function loadAgentEvents(): Promise<void> {
         <FindingsTable :findings="findings" />
       </div>
 
-      <!-- HTTP Trace 流（先留痕后发包） -->
-      <div class="card">
-        <h3>HTTP Trace（{{ traces.length }} · 实时追加）</h3>
-        <TraceTable :traces="traces" />
+      <!-- ③ 引擎扫描完成（门控暂停）→ 人工发起 LLM 逐项测试 -->
+      <div v-if="showAgentGate" class="card agent-gate" data-section="agent-gate">
+        <h3>引擎扫描完成</h3>
+        <p class="hint">
+          上面的 Findings 是确定性引擎的全盘结果。点击下方按钮，Agent 将对每一个细项
+          自行编写测试用例、发包验证、查看结果并判断是否继续深挖，全部跑完后生成报告。
+        </p>
+        <button
+          class="btn btn-primary"
+          style="display:inline-flex"
+          data-action="llm-test"
+          :disabled="startingAgents"
+          @click="startAgents"
+        >{{ startingAgents ? '启动中…' : '🧠 通过 LLM 进行测试（Agent 逐项复核）' }}</button>
+      </div>
+
+      <!-- ④ Agent 段已跑完：查看执行过程 / 报告 -->
+      <div v-if="state === 'completed'" class="card" style="text-align:center;padding:32px">
+        <p style="font-size:15px;margin-bottom:16px;color:var(--text-1)">
+          扫描完成 — 查看 Agent 执行过程
+          <router-link :to="`/scans/${scanId}/report`" class="btn btn-secondary" style="margin-left:12px">查看报告（右侧下载）</router-link>
+        </p>
+        <router-link :to="`/runtime?scan=${scanId}`" class="btn btn-primary" style="display:inline-flex">
+          🧠 进入 Agent Runtime
+        </router-link>
       </div>
 
       <div class="pagefoot">
         <b>本页接口：</b>GET /scans/{id} · GET /scans/{id}/events (SSE) · GET /scans/{id}/trace · GET /scans/{id}/approval ·
-        POST /scans/{id}/approve · GET /scans/{id}/findings（列表端点就绪前以 findings_summary 徽章降级展示）
+        POST /scans/{id}/approve · POST /scans/{id}/resume（发起 LLM 测试）· GET /scans/{id}/findings（列表端点就绪前以 findings_summary 徽章降级展示）
       </div>
     </template>
   </section>
@@ -365,4 +400,6 @@ async function loadAgentEvents(): Promise<void> {
   vertical-align: 1px;
   font-weight: 400;
 }
+.agent-gate { text-align: center; padding: 24px; }
+.agent-gate .hint { font-size: 12.5px; color: var(--text-2); margin-bottom: 16px; max-width: 640px; margin-left: auto; margin-right: auto; }
 </style>

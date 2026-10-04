@@ -43,6 +43,18 @@ function phaseText(s: ScanSnapshot): string {
   return `${s.phase}（${done + 1}/7）`
 }
 
+const TERMINAL = ['completed', 'failed', 'rejected', 'cancelled']
+const deleting = ref('')
+
+/** 时间列：MM-dd HH:mm:ss（无时间戳的历史行显示 —） */
+function fmtTime(iso?: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 async function load() {
   try {
     scans.value = await api.get<ScanSnapshot[]>('/scans')
@@ -51,6 +63,19 @@ async function load() {
     if (e instanceof ApiError) error.value = e.message
   } finally {
     loading.value = false
+  }
+}
+
+async function remove(s: ScanSnapshot) {
+  if (!confirm(`确认删除扫描 ${s.scan_id}？其 findings/trace/事件将一并删除。`)) return
+  deleting.value = s.scan_id
+  try {
+    await api.del(`/scans/${s.scan_id}`)
+    await load()
+  } catch (e) {
+    alert(`删除失败：${e instanceof ApiError ? e.message : e}`)
+  } finally {
+    deleting.value = ''
   }
 }
 
@@ -75,19 +100,23 @@ onUnmounted(() => {
     <table class="tbl">
       <thead>
         <tr>
+          <th>扫描 ID</th>
           <th>目标</th>
           <th>状态</th>
           <th>阶段</th>
           <th>出站请求</th>
-          <th></th>
+          <th>时间</th>
+          <th>详情</th>
+          <th>删除</th>
+          <th>报告</th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="loading && scans.length === 0">
-          <td colspan="7" class="empty">加载中…</td>
+          <td colspan="9" class="empty">加载中…</td>
         </tr>
         <tr v-else-if="scans.length === 0">
-          <td colspan="7" class="empty">尚无扫描——从「目标与授权」发起第一次漏扫。</td>
+          <td colspan="9" class="empty">尚无扫描——从「目标与授权」发起第一次漏扫。</td>
         </tr>
         <template v-else>
           <tr v-for="s in scans" :key="s.scan_id" :data-scan="s.scan_id">
@@ -100,9 +129,20 @@ onUnmounted(() => {
           </td>
           <td class="mono">{{ phaseText(s) }}</td>
           <td>{{ s.progress['requests_sent'] ?? 0 }}</td>
-          <td class="mono ts">{{ s.created_at ? new Date(s.created_at).toLocaleString('zh-CN', { hour12: false }) : '—' }}</td>
-          <td class="ops">
+          <td class="mono ts">{{ fmtTime(s.created_at) }}</td>
+          <td class="act">
             <router-link :to="`/scans/${s.scan_id}`" class="btn btn-secondary btn-sm">详情</router-link>
+          </td>
+          <td class="act">
+            <button
+              v-if="TERMINAL.includes(s.state)"
+              class="btn btn-danger btn-sm"
+              :disabled="deleting === s.scan_id"
+              :data-del="s.scan_id"
+              @click="remove(s)"
+            >{{ deleting === s.scan_id ? '删除中…' : '删除' }}</button>
+          </td>
+          <td class="act">
             <router-link
               v-if="s.state === 'awaiting_approval'"
               :to="`/scans/${s.scan_id}`"
@@ -157,6 +197,7 @@ onUnmounted(() => {
   justify-content: flex-end;
   align-items: center;
 }
+.act { white-space: nowrap; text-align: center; }
 .scan-id { font-size: 11px; color: var(--brand-500); font-weight: 600; }
 .ts { font-size: 11px; color: var(--text-3); white-space: nowrap; }
 </style>

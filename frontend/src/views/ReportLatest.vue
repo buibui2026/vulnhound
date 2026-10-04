@@ -31,7 +31,7 @@ onMounted(async () => {
     <button
       style="margin-top:16px"
       class="btn btn-secondary"
-      @click="router.push('/scans')"
-    >查看扫描列表</button>
+      @click="router.push('/reports')"
+    >查看报告中心</button>
   </section>
 </template>

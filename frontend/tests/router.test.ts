@@ -24,12 +24,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** spec §3 的 13 条页面路由（param 路由用样例 id） */
+/** 页面路由清单（param 路由用样例 id；/scans/new 已改为重定向，不再是页面） */
 const CASES: Array<{ path: string; page: string }> = [
   { path: '/login', page: 'login' },
   { path: '/targets', page: 'targets' },
   { path: '/targets/authorize', page: 'authorize' },
-  { path: '/scans/new', page: 'scan-new' },
   { path: '/scans', page: 'scans' },
   { path: '/scans/a3f8c2', page: 'scan-detail' },
   { path: '/scans/a3f8c2/report', page: 'scan-report' },
@@ -39,6 +38,7 @@ const CASES: Array<{ path: string; page: string }> = [
   { path: '/mcp', page: 'mcp' },
   { path: '/skills', page: 'skills' },
   { path: '/scans/a3f8c2/agent-flow', page: 'agent-flow' },
+  { path: '/reports', page: 'reports' },
 ]
 
 async function mountAt(path: string) {
@@ -50,7 +50,7 @@ async function mountAt(path: string) {
   return { wrapper, router }
 }
 
-describe('路由表（13 条，照 spec §3）', () => {
+describe('路由表（12 页面路由，照 spec §3 演进）', () => {
   for (const { path, page } of CASES) {
     it(`${path} → 渲染 ${page} 页`, async () => {
       const { wrapper } = await mountAt(path)
@@ -58,9 +58,14 @@ describe('路由表（13 条，照 spec §3）', () => {
     })
   }
 
-  it('共 13 条页面路由（不含 / 重定向与 404 兜底）', () => {
+  it('共 13 条页面路由（/scans/new 改重定向后不再是页面）', () => {
     const named = CASES.map((c) => c.path)
     expect(named).toHaveLength(13)
+  })
+
+  it('/scans/new 重定向到 /targets（发起扫描并入目标页）', async () => {
+    const { router } = await mountAt('/scans/new')
+    expect(router.currentRoute.value.path).toBe('/targets')
   })
 
   it('所有页面路由均为懒加载（component 为动态 import）', async () => {
@@ -92,7 +97,7 @@ describe('路由表（13 条，照 spec §3）', () => {
     expect(sidebar.attributes('class')).toContain('sidebar')
     const groups = biz.wrapper.findAll('.sidebar .sec h5')
     expect(groups.map((g) => g.text())).toEqual(['工作流', '人工介入', '能力', '输出'])
-    // 4 组共 9 个导航项（照原型：3+1+4+1）
-    expect(biz.wrapper.findAll('.sidebar nav a')).toHaveLength(9)
+    // 4 组共 8 个导航项（2+1+4+1；发起扫描并入目标页后工作流组 2 项）
+    expect(biz.wrapper.findAll('.sidebar nav a')).toHaveLength(8)
   })
 })

@@ -114,6 +114,7 @@ export interface TargetView {
   url: string
   connection_status: 'connected' | 'error' | 'unknown'
   auth_status: 'authorized' | 'expired' | 'unauthorized'
+  scan_status?: 'completed' | 'failed' | 'running' | 'none'
   expires_at: string | null
 }
 
@@ -184,6 +185,9 @@ export const apiScans = {
   approval: (scanId: string) => api.get<ApprovalView>(`/scans/${scanId}/approval`),
   decide: (scanId: string, decision: { approved: boolean; approved_check_ids: string[]; ttl_days: number }) =>
     api.post<ScanRef>(`/scans/${scanId}/approve`, decision),
+  /** 定向复测：finding_ids 反查入口/检测项；空数组=全量重跑 */
+  retest: (scanId: string, body: { finding_ids?: string[]; entry_ids?: string[]; check_ids?: string[] }) =>
+    api.post<ScanRef>(`/scans/${scanId}/retest`, body),
 }
 
 export const apiAuthz = {

@@ -16,6 +16,8 @@ export interface ScanSnapshot {
   phase: string | null
   findings_summary: Record<string, number>
   progress: Record<string, number>
+  created_at?: string
+  updated_at?: string
 }
 
 /** scan_events 表行（SSE update 的 new_events[] / GET /scans/{id}/trace 的 events[]） */

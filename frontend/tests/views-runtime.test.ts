@@ -4,6 +4,7 @@ import VulnDb from '../src/views/VulnDb.vue'
 import Runtime from '../src/views/Runtime.vue'
 import AgentFlow from '../src/components/AgentFlow.vue'
 import { agentEventsUrl, getAgentEvents, type AgentEvent, type AgentEventType } from '../src/api/agent-events'
+import { createAppRouter } from '../src/router'
 
 /* ---------------- 测试工具 ---------------- */
 
@@ -111,7 +112,7 @@ describe('VulnDb 漏洞库页', () => {
 /* ---------------- Runtime（三区：LLM 配置 / 角色表 / 执行流） ---------------- */
 
 const RUNTIME_STATUS = {
-  llm: { connected: true, base_url: 'https://api.example.com/v1', model: 'gpt-4o-mini' },
+  llm: { connected: true, base_url: 'https://api.example.com/v1', model: 'gpt-4o-mini', source: 'env' },
   roles: [
     { name: 'recon', phase: 'recon', budget: { max_turns: 8, max_tokens: 20000 }, degraded: false },
     { name: 'attack', phase: 'detect', budget: { max_turns: 4, max_tokens: 12000 }, degraded: false },
@@ -141,7 +142,7 @@ describe('Runtime Agent Runtime 页（三区）', () => {
     const llm = wrapper.find('[data-section="llm"]')
     expect(llm.text()).toContain('https://api.example.com/v1')
     expect(llm.text()).toContain('gpt-4o-mini')
-    expect(llm.text()).toContain('VH_LLM_API_KEY')
+    expect(llm.text()).toContain('环境变量 VH_LLM_*')
     expect(llm.find('.badge.bg-green').text()).toContain('已连接')
   })
 
@@ -171,25 +172,123 @@ describe('Runtime Agent Runtime 页（三区）', () => {
     expect(recon.find('td:nth-child(5)').text()).toBe('—') // 最近调用（端点暂无聚合）
   })
 
-  it('Agent 执行流区：mock 事件按 role 分卡渲染（recon 9 事件 / triage 4 事件）', async () => {
-    const { wrapper } = await mountRuntime()
+  it('绑定优先级：正在执行的扫描优先于最新完成件（切走回来不丢现场）', async () => {
+    const routes: Record<string, unknown> = {
+      '/scans': [
+        { scan_id: 'old1', target: 'http://t/', state: 'completed' },
+        { scan_id: 'run9', target: 'http://t/', state: 'running' },
+        { scan_id: 'done2', target: 'http://t/', state: 'completed' },
+      ],
+      '/scans/run9': { scan_id: 'run9', state: 'running' },
+      '/scans/run9/agent-events': [],
+      '/runtime/status': RUNTIME_STATUS,
+    }
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const u = String(input)
+      const hit = Object.keys(routes).find((k) => u === k || u.startsWith(k + '?'))
+      return Promise.resolve(hit ? jsonResponse(routes[hit]) : jsonResponse({ detail: `unexpected ${u}` }, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const router = createAppRouter()
+    router.push('/runtime')
+    await router.isReady()
+    const wrapper = mount(Runtime, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(wrapper.find('.flow-bind').text()).toContain('run9') // 正在执行的，而非 completed
+  })
+
+  it('执行状态条：执行中显示角色/进度/跟随开关；门控暂停显示暂停语义', async () => {
+    const evs: AgentEvent[] = [
+      ev({ id: 'a1', seq: 1, scan_id: 'g1', role: 'attack', event_type: 'task_start', payload: {} }),
+      ev({ id: 'a2', seq: 2, scan_id: 'g1', role: 'attack', event_type: 'done', payload: {} }),
+      ev({ id: 'a3', seq: 3, scan_id: 'g1', role: 'attack', event_type: 'task_start', payload: {} }),
+    ]
+    const make = (state: string) => {
+      const routes: Record<string, unknown> = {
+        '/scans': [{ scan_id: 'g1', target: 'http://t/', state }],
+        '/scans/g1': { scan_id: 'g1', state },
+        '/scans/g1/agent-events': evs,
+        '/runtime/status': RUNTIME_STATUS,
+      }
+      const fn = vi.fn((input: RequestInfo | URL) => {
+        const u = String(input)
+        const hit = Object.keys(routes).find((k) => u === k || u.startsWith(k + '?'))
+        return Promise.resolve(hit ? jsonResponse(routes[hit]) : jsonResponse({ detail: 'x' }, 404))
+      })
+      vi.stubGlobal('fetch', fn)
+      const router = createAppRouter()
+      router.push('/runtime')
+      return { router, state }
+    }
+    // 执行中
+    {
+      const { router } = make('running')
+      await router.isReady()
+      const wrapper = mount(Runtime, { global: { plugins: [router] } })
+      await flushPromises()
+      const bar = wrapper.find('[data-section="exec-bar"]')
+      expect(bar.text()).toContain('执行中')
+      expect(bar.text()).toContain('attack')
+      expect(bar.text()).toContain('第 2 个发现') // 两个 task_start
+      expect(bar.text()).toContain('最新事件')
+      expect(wrapper.find('[data-action="follow"]').exists()).toBe(true)
+      expect(wrapper.find('[data-action="follow"]').text()).toContain('跟随最新')
+    }
+    // 门控暂停
+    {
+      const { router } = make('paused')
+      await router.isReady()
+      const wrapper = mount(Runtime, { global: { plugins: [router] } })
+      await flushPromises()
+      expect(wrapper.find('[data-section="exec-bar"]').text()).toContain('门控暂停')
+    }
+  })
+
+  it('Agent 执行流区：自动绑定最新扫描，事件按 role 分卡渲染', async () => {
+    // 多端点 stub：/scans 取最新、/scans/{id}/agent-events 取事件、/runtime/status 取状态
+    const reconEvents: AgentEvent[] = [
+      ev({ id: 'r1', seq: 1, scan_id: 'a3f8c2', event_type: 'task_start', payload: { task_json: {} } }),
+      ev({ id: 'r2', seq: 2, scan_id: 'a3f8c2', event_type: 'llm_call', payload: { turn: 1, tokens_in: 890, tokens_out: 156 } }),
+      ev({ id: 'r3', seq: 3, scan_id: 'a3f8c2', event_type: 'tool_call', payload: { tool_name: 'load_skill' } }),
+      ev({ id: 'r4', seq: 4, scan_id: 'a3f8c2', event_type: 'done', payload: { total_turns: 1 } }),
+    ]
+    const triageEvents: AgentEvent[] = [
+      ev({ id: 't1', seq: 1, scan_id: 'a3f8c2', role: 'triage', event_type: 'task_start', payload: {} }),
+      ev({ id: 't2', seq: 2, scan_id: 'a3f8c2', role: 'triage', event_type: 'done', payload: { total_turns: 1 } }),
+    ]
+    const routes: Record<string, unknown> = {
+      '/scans': [{ scan_id: 'a3f8c2', target: 'http://t/', state: 'completed' }],
+      '/scans/a3f8c2/agent-events': [...reconEvents, ...triageEvents],
+      '/runtime/status': RUNTIME_STATUS,
+    }
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const u = String(input)
+      const hit = Object.keys(routes).find((k) => u === k || u.startsWith(k + '?'))
+      return Promise.resolve(hit ? jsonResponse(routes[hit]) : jsonResponse({ detail: `unexpected ${u}` }, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const router = createAppRouter()
+    router.push('/runtime')
+    await router.isReady()
+    const wrapper = mount(Runtime, { global: { plugins: [router] } })
+    await flushPromises()
+
     const flow = wrapper.find('[data-section="flow"]')
+    expect(flow.find('.flow-bind').text()).toContain('a3f8c2')
 
     const reconBlock = flow.find('[data-flow-role="recon"]')
     expect(reconBlock.exists()).toBe(true)
     expect(reconBlock.text()).toContain('a3f8c2')
-    expect(reconBlock.findAll('.tl-ev')).toHaveLength(9)
-    // 五类事件齐备（头行事件名）
+    expect(reconBlock.findAll('.tl-ev')).toHaveLength(4)
     const names = reconBlock.findAll('.nm').map((n) => n.text())
     expect(names).toContain('任务下发')
     expect(names.some((n) => n.startsWith('LLM 轮'))).toBe(true)
     expect(names.some((n) => n.startsWith('工具调用 ·'))).toBe(true)
-    expect(names).toContain('输出 · ReconOutput')
     expect(names).toContain('Recon 完成')
 
-    expect(flow.find('[data-flow-role="triage"]').findAll('.tl-ev')).toHaveLength(4)
-    // 扫描 id 输入框（B 线合入后可查任意扫描）
-    expect(wrapper.find('#flow-scan').exists()).toBe(true)
+    expect(flow.find('[data-flow-role="triage"]').findAll('.tl-ev')).toHaveLength(2)
+    // 手动选择扫描的下拉已移除——绑定信息由 flow-bind 承载
+    expect(wrapper.find('#flow-scan').exists()).toBe(false)
   })
 })
 
@@ -280,13 +379,25 @@ describe('agent-events API 模块', () => {
     expect(agentEventsUrl('a3f8c2')).toBe('/scans/a3f8c2/agent-events')
   })
 
-  it('mock 返回 recon+triage 两组事件，组内 seq 递增', async () => {
-    const events = await getAgentEvents('a3f8c2')
-    expect(events.length).toBeGreaterThan(0)
-    expect(new Set(events.map((e) => e.scan_id))).toEqual(new Set(['a3f8c2']))
-    expect(new Set(events.map((e) => e.role))).toEqual(new Set(['recon', 'triage']))
+  it('getAgentEvents 走真实端点并透传事件（按 role 分组、组内 seq 递增）', async () => {
+    const events: AgentEvent[] = [
+      ev({ id: 'r1', seq: 1, scan_id: 'a3f8c2', event_type: 'task_start', payload: {} }),
+      ev({ id: 'r2', seq: 2, scan_id: 'a3f8c2', event_type: 'llm_call', payload: {} }),
+      ev({ id: 't1', seq: 1, scan_id: 'a3f8c2', role: 'triage', event_type: 'done', payload: {} }),
+    ]
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const u = String(input)
+      return Promise.resolve(u === '/scans/a3f8c2/agent-events' ? jsonResponse(events) : jsonResponse({ detail: `unexpected ${u}` }, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
 
-    const seqs = events.filter((e) => e.role === 'recon').map((e) => e.seq)
+    const got = await getAgentEvents('a3f8c2')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/scans/a3f8c2/agent-events')
+    expect(got).toHaveLength(3)
+    expect(new Set(got.map((e) => e.role))).toEqual(new Set(['recon', 'triage']))
+
+    const seqs = got.filter((e) => e.role === 'recon').map((e) => e.seq)
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b))
   })
 })

@@ -15,29 +15,32 @@ const targets = ref<TargetView[]>([])
 const authzs = ref<AuthzView[]>([])
 const loading = ref(true)
 const newUrl = ref('')
-const probeResult = ref('')
-const probing = ref(false)
+const probing = ref(false) // 行内「连接」进行中的目标 URL；false=空闲
 const scanning = ref('')
 
+/** 连接徽章：灰=未检测（默认）/ 绿=可达（点过「测试连接」且成功）/ 红=不可达。
+ *  连接只认显式探测（后端 panel:probe 留痕），历史扫描不算。 */
 const CONNECTION: Record<string, { cls: string; text: string }> = {
   connected: { cls: 'green', text: '可达' },
   error: { cls: 'red', text: '不可达' },
   unknown: { cls: 'gray', text: '未检测' },
 }
-const AUTH: Record<string, { cls: string; text: string }> = {
-  authorized: { cls: 'green', text: '已授权' },
-  expired: { cls: 'amber', text: '已过期' },
-  unauthorized: { cls: 'gray', text: '未授权' },
-}
+function authDone(t: TargetView): boolean { return t.auth_status === 'authorized' }
+function connDone(t: TargetView): boolean { return t.connection_status === 'connected' }
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—'
   try { return new Date(iso).toLocaleDateString('zh-CN') } catch { return iso.slice(0, 10) }
 }
 
-/** 找目标对应的授权记录（URL 前缀匹配 pattern） */
+/** 找目标对应的授权记录（URL 前缀匹配 pattern；host 归一 localhost≡127.0.0.1，同后端 _key） */
 function authFor(url: string): AuthzView | null {
-  const match = authzs.value.find(a => url.startsWith(a.target_pattern.replace('/*', '')))
+  const norm = (u: string) => u.replace('//localhost', '//127.0.0.1').replace(/:\d+(?=\/|$)/, (m, off, str) => (str.includes('127.0.0.1:8080') && m === ':8080' ? ':8080' : m))
+  const target = norm(url)
+  const match = authzs.value.find(a => {
+    const p = norm(a.target_pattern.replace('/*', ''))
+    return target.startsWith(p)
+  })
   return match ?? null
 }
 
@@ -59,18 +62,18 @@ async function load(): Promise<void> {
   } finally { loading.value = false }
 }
 
-async function probe(): Promise<void> {
-  if (!newUrl.value || probing.value) return
-  probing.value = true
-  probeResult.value = ''
+/** 行内「连接」：探测连通性后刷新连接徽章（可达后右侧「发起扫描」解锁） */
+async function probeRow(t: TargetView): Promise<void> {
+  if (probing.value !== false) return
+  probing.value = t.url
   try {
-    const r = await api.post<{ reachable: boolean; status: number; latency_ms: number; server: string }>('/targets/probe', { url: newUrl.value })
-    probeResult.value = r.reachable
-      ? `✓ 可达 · ${r.status} · ${r.latency_ms.toFixed(0)}ms · ${r.server || '—'}`
-      : `✗ 不可达`
+    await api.post('/targets/probe', { url: t.url })
+    await load() // probe 落库后连接徽章刷新
   } catch (e) {
-    probeResult.value = `✗ ${e instanceof Error ? e.message : '探测失败'}`
-  } finally { probing.value = false }
+    alert(`测试失败：${e instanceof Error ? e.message : e}`)
+  } finally {
+    probing.value = false
+  }
 }
 
 function toAuthorize(url: string): void {
@@ -89,6 +92,7 @@ async function toScanNew(t: TargetView): Promise<void> {
       checks,
       ci: false,
       max_concurrency: 3,
+      agent_gate: true, // 引擎扫完自动暂停，详情页点「通过 LLM 测试」再跑 Agent 段
     })
     await router.push(`/scans/${ref.scan_id}`)
   } catch (e) {
@@ -111,26 +115,15 @@ onMounted(load)
 
 <template>
   <section data-page="targets">
-    <div class="steps">
-      <span class="step now"><span class="n">1</span>添加目标</span><span class="step-arrow">→</span>
-      <span class="step now"><span class="n">2</span>测试连接</span><span class="step-arrow">→</span>
-      <span class="step now"><span class="n">3</span>获得授权</span><span class="step-arrow">→</span>
-      <span class="step"><span class="n">4</span>发起扫描</span>
-    </div>
-
-    <!-- 添加 + 测试 -->
+    <!-- 添加 + 授权 -->
     <div class="card">
       <h3>添加目标系统</h3>
-      <div class="hint">录入要扫描的 Web 站点；授权一次长期有效，同一目标可多次扫描。</div>
+      <div class="hint">录入要扫描的 Web 站点，配置授权后回到下表：点「连接」测试连通，可达后「发起扫描」解锁。</div>
       <div class="field">
         <label>目标 URL</label>
         <input v-model.trim="newUrl" type="text" class="mono" placeholder="http://192.168.1.20:8080/" data-input="url">
       </div>
-      <div v-if="probeResult" class="probe-result">{{ probeResult }}</div>
       <div class="row">
-        <button class="btn btn-secondary" :disabled="probing || !newUrl" data-act="probe" @click="probe">
-          {{ probing ? '探测中…' : '测试连接' }}
-        </button>
         <button class="btn btn-primary" :disabled="!newUrl" data-act="add-authorize" @click="toAuthorize(newUrl)">
           添加并配置授权
         </button>
@@ -143,29 +136,35 @@ onMounted(load)
       <div v-if="loading" class="hint">加载中…</div>
       <table v-else-if="targets.length" class="tbl">
         <thead>
-          <tr><th>目标</th><th>连接</th><th>授权</th><th>检测项</th><th>有效期</th><th></th></tr>
+          <tr><th>目标</th><th>连接</th><th>检测项</th><th>有效期</th><th></th></tr>
         </thead>
         <tbody>
           <tr v-for="t in targets" :key="t.url" :data-target="t.url">
             <td class="mono">{{ t.url }}</td>
             <td>
-              <span class="badge" :class="`bg-${CONNECTION[t.connection_status]?.cls ?? 'gray'}`">
+              <span class="badge" :class="`bg-${CONNECTION[t.connection_status]?.cls ?? 'gray'}`"
+                    :data-conn="t.connection_status">
                 <span class="dot"></span>{{ CONNECTION[t.connection_status]?.text ?? t.connection_status }}
-              </span>
-            </td>
-            <td>
-              <span class="badge" :class="`bg-${AUTH[t.auth_status]?.cls ?? 'gray'}`">
-                <span class="dot"></span>{{ AUTH[t.auth_status]?.text ?? t.auth_status }}
               </span>
             </td>
             <td class="cell-sub">{{ authFor(t.url) ? checkSummary(authFor(t.url)!) : '—' }}</td>
             <td>{{ fmtDate(t.expires_at) }}</td>
             <td class="row-actions">
-              <button v-if="t.auth_status === 'authorized'" class="btn btn-primary btn-sm"
-                :disabled="scanning === t.url" @click="toScanNew(t)">
-              {{ scanning === t.url ? '发起中…' : '发起扫描' }}
-            </button>
-              <button v-else class="btn btn-secondary btn-sm" @click="toAuthorize(t.url)">{{ t.auth_status === 'unauthorized' ? '配置授权' : '续期' }}</button>
+              <!-- 授权 → [连接][发起扫描] 并排；连接可达前发起扫描置灰 -->
+              <button v-if="t.auth_status !== 'authorized'" class="btn btn-secondary btn-sm"
+                @click="toAuthorize(t.url)">{{ t.auth_status === 'unauthorized' ? '配置授权' : '续期' }}</button>
+              <template v-else>
+                <button class="btn btn-secondary btn-sm"
+                  :disabled="probing === t.url" data-act="connect" @click="probeRow(t)">
+                  {{ probing === t.url ? '连接中…' : '连接' }}
+                </button>
+                <button class="btn btn-primary btn-sm"
+                  :disabled="t.connection_status !== 'connected' || scanning === t.url"
+                  :title="t.connection_status !== 'connected' ? '先点左侧「连接」并确认可达' : ''"
+                  data-act="scan" @click="toScanNew(t)">
+                  {{ scanning === t.url ? '发起中…' : '发起扫描' }}
+                </button>
+              </template>
               <button v-if="authFor(t.url)" class="btn btn-danger btn-sm" @click="revoke(authFor(t.url)!)">撤销</button>
             </td>
           </tr>
@@ -181,7 +180,6 @@ onMounted(load)
 
 <style scoped>
 .row { display: flex; gap: 8px; }
-.probe-result { font-size: 13px; margin-bottom: 12px; font-family: var(--font-mono); }
 .cell-sub { font-size: 12px; color: var(--text-2); }
 .row-actions { white-space: nowrap; display: flex; gap: 4px; }
 </style>
